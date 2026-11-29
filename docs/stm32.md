@@ -188,7 +188,7 @@ The probe is a clip-on sensor that attaches to the nozzle, reported over CAN in 
 
 ## CAN toolhead
 
-CAN2, PB5 RX / PB6 TX, 500 kbit/s, standard TX id **0x12** only. RX filter is accept-all and the id of the head's own frames is **[U]** **[V]**. The connector, owner-measured **[O]**: pin 1 `HEADVCC24V`, 2 `CAN+`, 3 `CAN−`, 4 GND.
+CAN2, PB5 RX / PB6 TX, 500 kbit/s, standard TX id **0x12** only. RX filter is accept-all. The laser head transmits on standard id **0x321** **[V]**; see [laser_head.md](laser_head.md). Other heads are unconfirmed **[U]**. The connector, owner-measured **[O]**: pin 1 `HEADVCC24V`, 2 `CAN+`, 3 `CAN−`, 4 GND.
 
 Controller → head, byte 0 **[V]**:
 
@@ -214,7 +214,7 @@ Head → controller **[V]**:
 | `A6` / `C0` | probe state |
 | `A7` | u16 big-endian CNC speed |
 
-The 2026-11-29 toolhead image and how it handles these frames: [toolhead.md](toolhead.md). There is no PID on the wire and no head-firmware update command. Reported temperatures and fan bits do not time out if the head stops sending **[V]**. A stuck high reading cannot be distinguished from a real one on the controller side **[I]**.
+How the 2026-11-29 laser-head image handles these frames: [laser_head.md](laser_head.md). On that image, `B2` and `B8` are no-ops, `B1` is a linear PWM duty out of 255, and periodic `A1` carries the last `B1` byte in b2 plus a PA0 temperature float. There is no PID on the wire and no head-firmware update command. Reported temperatures and fan bits do not time out if the head stops sending **[V]**. A stuck high reading cannot be distinguished from a real one on the controller side **[I]**.
 
 ### Head type codes (`A0` byte 1)
 
@@ -234,11 +234,11 @@ This is the motion firmware's laser behaviour **[V]**, plus the host where noted
 
 ### Identification and arming
 
-Boot setup calls head init (`FUN_08026420`). That sends CAN `A0` (controller standard id 0x12, 500 kbit/s) and reads byte 1 of the head's `A0` reply. Type code 1 sets class 1. `M2051` then prints `info:Head Laser`, `Current Status: ON/OFF` (head `A1` byte 2), and `Current Power:` of the last S **[V]**. The controller's receive filter accepts every frame. The head's own CAN id is **[U]**.
+Boot setup calls head init (`FUN_08026420`). That sends CAN `A0` (controller standard id 0x12, 500 kbit/s) and reads byte 1 of the head's `A0` reply. Type code 1 sets class 1. `M2051` then prints `info:Head Laser`, `Current Status: ON/OFF` (head `A1` byte 2), and `Current Power:` of the last S **[V]**. The controller's receive filter accepts every frame. The laser head transmits on id **0x321** **[V]**.
 
-Only that boot path arms a laser (`FUN_080261c0`, taken when the class is 1). It sends CAN `B2 01` (tool enable) and sets the power-ceiling byte to `0xFF`. `M2051` refreshes the class and does neither **[V]**. Plug the laser in after power-on and the ceiling stays 0, so every `M3 S…` maps to power 0. How the head itself treats a later plug-in is **[U]**.
+Only that boot path arms a laser (`FUN_080261c0`, taken when the class is 1). It sends CAN `B2 01` (tool enable) and sets the power-ceiling byte to `0xFF`. `M2051` refreshes the class and does neither **[V]**. Plug the laser in after power-on and the ceiling stays 0, so every `M3 S…` maps to power 0. The laser-head firmware has no plug-in or ceiling check of its own: a non-zero `B1` starts the PWM regardless **[V]**.
 
-No G-code or M-code exists only to arm the laser. `M104` and `M109` share the `B2` frame. `M104 S0` sends `B2 00` to a laser head. Whether the head treats that as disabled is **[U]**. The touchscreen's stop cleanup sends `M104 S0` anyway. Leave `M104` out of laser files. Whether the laser still fires after a stopped job is **[U]**.
+No G-code or M-code exists only to arm the laser. `M104` and `M109` share the `B2` frame. `M104 S0` sends `B2 00` to a laser head. The laser-head firmware ignores `B2`, so that frame does not change the PWM **[V]**. The touchscreen's stop cleanup sends `M104 S0` anyway. Leave `M104` out of laser files. Pause and stop already send `B1 00`, which this head treats as duty 0 **[V]**.
 
 ### Commands
 
@@ -273,7 +273,7 @@ S is a percent, 0–100. It indexes a 101-byte table at `0x08035D34`. The byte i
 | 90 | 254 |
 | 96–100 | 255 |
 
-The curve is steep at the low end and is not monotonic (S5 is 108, S6 is 77). What the head does with the byte is **[U]**. A PWM duty out of 255 is the reading the table suggests **[I]**.
+The curve is steep at the low end and is not monotonic (S5 is 108, S6 is 77). The laser-head firmware treats the byte as a linear PWM duty: CCR = ARR × byte / 255 **[V]**. See [laser_head.md](laser_head.md).
 
 **Never send S above 100.** The index is clamped to 255, and a negative or oversized value becomes 255. S101–S255 read past the table into the bytes that follow it: S101 → 101, S128 → 0, S200 → 32, S255 → 101 **[V]**.
 
@@ -295,9 +295,9 @@ Low power, scrap, laser safety glasses, door closed. Each item is its own decisi
 
 1. Laser installed at power-on. `M2051` should print `info:Head Laser` and `Current Power: 0`. `M107` should stop the head fan, and the fan should restart within about 1 s. `M2006 S0` followed by `M107` should leave it off. Then `M2006 S1`.
 2. Open and close the door at idle and look for the warning lines on USB. Whether the touchscreen pauses a job is a separate dry run at S0.
-3. Short burns at S1, S5, S10, and S20. S1 maps to 50/255, so a mark at S1 is expected if the head treats `B1` as duty.
-4. After a touchscreen stop (`M104 S0` → `B2 00`), one S5 segment, to see whether the laser still fires.
-5. Optional listen-only CAN capture of boot, `M3`, `M5`, and `M107`, for the `B1` / `B4` frames and the head's id.
+3. Short burns at S1, S5, S10, and S20. S1 maps to 50/255. A mark at S1 is expected, because the head treats `B1` as duty / 255 **[V]**.
+4. After a touchscreen stop (`M2411 S3` / `M5` send `B1 00`; cleanup also sends `M104 S0` → `B2 00`), confirm the beam is off, then one S5 segment to confirm a later `M3` still fires (`B2 00` is ignored on the head).
+5. Optional listen-only CAN capture of boot, `M3`, `M5`, and `M107`, to confirm `B1` / `B4` and the head TX id **0x321** on the wire.
 
 ## Commands the touchscreen sends
 
@@ -318,4 +318,4 @@ The dispatcher table for vendor M-codes (M2001, M2005–M2007, M2010, M2049, M20
 
 ## Related
 
-[architecture.md](architecture.md) · [a33.md](a33.md) · [backups.md](backups.md) · [laser_cnc_gcode.md](laser_cnc_gcode.md) · [tools.md](tools.md) · [research/stm32/bootloader/REPORT.md](research/stm32/bootloader/REPORT.md)
+[architecture.md](architecture.md) · [a33.md](a33.md) · [backups.md](backups.md) · [laser_head.md](laser_head.md) · [laser_cnc_gcode.md](laser_cnc_gcode.md) · [tools.md](tools.md) · [research/stm32/bootloader/REPORT.md](research/stm32/bootloader/REPORT.md)

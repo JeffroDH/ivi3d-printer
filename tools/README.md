@@ -7,7 +7,7 @@
 | [stm32/bl_protocol_model.py](stm32/bl_protocol_model.py) | Offline: run those frames through the bootloader rules and compare with the SWD dump. Sends nothing |
 | [stm32/bootloader_probe.py](stm32/bootloader_probe.py) | USB-C: `M997`, check `C4 05 B0 19 A2`, send `A4` to start the app. Never sends A1/A2/A3. Stop `ivi_bridge.py` first. `--go` required |
 | [stm32/openocd_readonly.cfg](stm32/openocd_readonly.cfg) | Read-only SWD via `mem_ap`. No reset, halt, or `cortex_m` examine |
-| [toolhead/toolhead_identify.cfg](toolhead/toolhead_identify.cfg), [toolhead/toolhead_dump.cfg](toolhead/toolhead_dump.cfg) | Read-only SWD for the toolhead GD32E103, same `mem_ap` rules. Identify first; stop if readout protection is on |
+| [toolhead/toolhead_identify.cfg](toolhead/toolhead_identify.cfg), [toolhead/toolhead_dump.cfg](toolhead/toolhead_dump.cfg) | Read-only SWD for a toolhead GD32E103, same `mem_ap` rules. Identify first; stop if readout protection is on. The committed 2026-11-29 image is the laser head, in [firmware/laser_head_dump/](../firmware/laser_head_dump/README.md) |
 | [stm32/thumbdis.py](stm32/thumbdis.py) | Offline Thumb disassembly of a raw image. Needs the `capstone` module |
 | [stm32/bldis.py](stm32/bldis.py), [stm32/blq.py](stm32/blq.py) | Bootloader listings and one decompiled function plus its literals. Offline |
 | [a33/](a33/README.md) | `fb2png.py` (raw framebuffer to PNG) and `ivitap.sh` / `ivitap.c` (BusyBox and C tap helpers) |
