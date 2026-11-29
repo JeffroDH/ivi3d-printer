@@ -51,7 +51,8 @@ applies to a bridge job and to a job the firmware reports as `WORKING_*`
 The web page switches to **Status** and **Adjust** boxes for the whole
 print ([a33_bridge/README.md](../a33_bridge/README.md)). Fan on/off from
 the web uses the hook's `cmd=fan` request, so it needs the 0.1.19
-touchscreen app.
+(or later) touchscreen app. The Status page's Fan switch polls
+`GET /api/fan` (the part fan, P0) every 2 s and follows it.
 
 On the touchscreen's Adjust page the current Z adjustment for the print
 is shown under the “Z offset distance (mm)” label (`Current: −0.03 mm`).
@@ -59,6 +60,17 @@ is shown under the “Z offset distance (mm)” label (`Current: −0.03 mm`).
 Z-offset mid-print is `M290`. “Save Z offset permanently” queues
 `M665 H` + `M500` until the printer is idle and does not change the
 displayed offset. See [calibration.md](calibration.md).
+
+## End of the job
+
+The app appends `M2411 S3` after the last file line and the firmware stops
+and parks the head by itself (`Finish stop`, about 2 s later; see
+[stm32.md](stm32.md#job-states-stop-and-pause)). The Status page then shows
+Complete; the Complete button only closes the page and sends nothing. The
+daemon calls the job over after `M2411 S3`, `S4` or `M108` plus 3 s of
+quiet, and turns off a heater a slicer left on. The patched app sends one
+`M2411 S3`; the stock app sends a second one that the firmware rejects
+([tools/app_patches/](../tools/app_patches/README.md)).
 
 ## Locks
 
@@ -74,4 +86,5 @@ displayed offset. See [calibration.md](calibration.md).
 
 - Hook and overlay QML: [tools/ivi_hook/](../tools/ivi_hook/README.md)
 - Packer: [tools/rcc_repack/](../tools/rcc_repack/README.md)
+- App builds and the end-of-job patch: [tools/app_patches/](../tools/app_patches/README.md)
 - Bridge daemon and web UI: [a33_bridge/README.md](../a33_bridge/README.md)

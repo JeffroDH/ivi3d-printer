@@ -128,7 +128,7 @@ Both host ports share one 6-deep command FIFO, tagged with the source port, stri
 
 ## Fans
 
-Head fans are **on/off**, not PWM. Both channels are CAN frames, not mainboard pins **[V]**. The firmware has no air-assist output. The only fan frames are `B3` (P0) and `B4` (P1).
+Head fans are **on/off**, not PWM. **P0 is the part cooling fan** (the toolhead fan, FDM head only) and **P1 is the heatsink fan**. Bare `M106` sets both and ignores `S`. Both channels are CAN frames, not mainboard pins **[V]**. The firmware has no air-assist output. The only fan frames are `B3` (P0) and `B4` (P1).
 
 The auto heatsink-fan rule is **on from boot**. Head init stores `1.0` in the auto-fan flag at boot (`FUN_08026420` at `0x0802642C`, flag at struct +8, RAM `0x200063C8`) **[V]**. `M2006` is the command that changes it. It is not saved by M500, and the touchscreen app and the stock slicer samples do not send it. `M2006 S1` is the boot state. `M2006 S0` turns the rule off.
 
@@ -155,6 +155,28 @@ IVI 3licer and Orca both emit `M106 S0` where a stock Marlin profile means "fan 
 The touchscreen fan switch sends bare `M106` / `M107` (both channels). Laser samples from IVI 3licer use `M106 P0`. That line is not air assist, and it drives a fan only when the installed head is FDM.
 
 No `M106` / `M107` / `M2006` path drives a mainboard MOSFET **[V]**. The two unused `FAN24V` headers cannot be selected with `P` ≥ 2. They may be always-on 24 V **[U]** until measured. `M42` can toggle a free GPIO only after that pin is traced, and not on stepper or endstop pins.
+
+## Job states, stop, and pause
+
+`M2411` (dispatcher case `0x96B`, `FUN_08021394`) drives the job state machine **[V]**:
+
+| Word | Handler | Notes |
+|---|---|---|
+| `M2411 S1` | `FUN_080267c0` | Resume. Needs the paused state (5). |
+| `M2411 S2` | `FUN_080268fc` | Start. Accepted only from idle. Sets the job state to 2 and records the port. |
+| `M2411 S3` | `FUN_08026708(job, port)` | Stop. Port argument 2 for the PC port, 1 for the screen port. |
+| `M2411 S4` | `FUN_08026708(job, 7)` | Forced stop: sets state 9, waits for the queued moves (`planner.synchronize`), then follows the same stop path. The touchscreen app never sends it. |
+| `M2410` | `FUN_0802665c` | Pause. Uses the park and retract handler below. |
+
+**Stop acceptance.** `FUN_08026708` accepts a stop only in state 2 (working), 5 (paused) or 8 (resume tail). It then sets state 9 (10 if it was paused), moves 9 → 10 → 1, and prints `Finish stop` when it reaches idle, about 2 s after the word. In any other state it prints `Can't trigger stop in current status[<n>]` and `trigger stop failed, err = 200` and still answers `ok`. A second `M2411 S3` after the first is therefore always rejected. The touchscreen app ignores the `stop: ok`, `work: ok` and `pause: ok` lines and has no match for `failed` or `err=`.
+
+**S3 does not wait for the planner.** The stop request sets `cleaning_buffer_counter = 1000` (Marlin's quick-stop, which discards moves still queued) and clears the serial queue indices. An end G-code that finishes with a blocking `G28` has already drained the planner, so nothing is lost. A file whose end G-code finishes with plain moves can lose its last moves.
+
+**End of a touchscreen job.** The app's file reader appends `M2411 S3` after the last file line (`M5` first for laser and CNC) and sends it in order. The `Finish stop` that follows is the whole stop; no `S4` is involved. The stock app also injected a second `M2411 S3` from its end-of-job slot; that one only produced the rejection above, and the patched app in [../tools/app_patches/](../tools/app_patches/README.md) no longer sends it.
+
+**Post-job and pause park (`FUN_08026c90`, run from `idle()`).** It first sets `axis_relative = 0`. For an FDM head, and only when X, Y and Z are all homed, it then waits for the planner, moves to the same X/Y at Z + 10 mm with E − 7 mm if the hotend reads above 180 °C (otherwise E − 0) at 30 mm/s, and finally to X0 Y0 at Z = delta height − 10 at 30 mm/s. CNC and laser heads have their own branches (Z + 30 mm capped at 230, spindle or laser off). It issues no heater, fan or extrusion commands: heaters and fans stay as the file left them. Pause uses the same handler.
+
+**Resume forces absolute E.** The 3DP resume script (`FUN_08026884`) runs `G28`, `G92 E0`, `G0 E20 F200`, `G0 E-6 F1800`, `G0 E6 F200`, then writes `axis_relative = 0` (at `0x080268D0`) and restores E. That clears the relative-E mode, so after any pause and resume (user pause, filament runout, locked rotor) the firmware is in **absolute E**. A file that uses relative E (`M83`) continues with relative values read as absolute targets, which breaks extrusion until an `M83` is sent again. The pause handler also sets `axis_relative = 0` (at `0x08026CA6`). `G90` clears an earlier `M83`, as in upstream Marlin.
 
 ## Bed leveling and the probe
 

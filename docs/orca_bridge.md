@@ -21,7 +21,7 @@ Orca Slicer connects to the printer as an **OctoPrint** host. Two services can a
 
 Whether a saved bed mesh is used is decided by the job's start G-code, not by Orca. On stock Marlin V1.3.2-alpha the touchscreen app never sends `M420 S1`, and `G28` turns bed leveling off. A mesh is applied to a job only if the start G-code sends `M420 S1` after the `G28`. Leveling itself (G29, optionally with a heated bed) runs from the Calibration view, not from the console and not from G-code the bridge forwards. Details: [calibration.md](calibration.md#leveling-and-start-g-code).
 
-`M106 S0` without `P` turns both head fans on on this firmware, and both Orca and IVI 3licer emit it to mean "fan off". Use `M107` or `M106 P0 S0` for an FDM head ([stm32.md](stm32.md#fans)).
+`M106 S0` without `P` turns both head fans on on this firmware, and both Orca and IVI 3licer emit it to mean "fan off". The on-printer bridge sends it as `M107` (and stores uploaded files with `M107`); on any other path use `M107` or `M106 P0 S0` for an FDM head ([stm32.md](stm32.md#fans)). The firmware also returns to absolute E after a pause and resume, so a profile that prints with relative E (`M83`) must re-send `M83` after a resume ([stm32.md](stm32.md#job-states-stop-and-pause)).
 
 ## Anycubic Slicer Next
 

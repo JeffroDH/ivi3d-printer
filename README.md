@@ -2,7 +2,7 @@
 
 Community reverse-engineering notes, firmware archive, and control tools for the **IVI 3D Printer**, a modular FDM / laser / CNC delta from a Kickstarter campaign. Beta units shipped, but **IVI has since gone defunct**: the pledges were never delivered and the company website is down. Nobody else is supporting these machines, so this repo collects what is needed to keep them running and to drive them from modern software (Orca Slicer and a browser) instead of the stock IVI 3licer slicer.
 
-The current way to run the printer over the network is the **on-printer A33 bridge**, ivibridge **0.1.19-a33**. It lives on the printer's Linux board, shares the motion serial link with the touchscreen, and serves an OctoPrint-compatible API and a web UI on ports **5001** and **80**.
+The current way to run the printer over the network is the **on-printer A33 bridge**, ivibridge **0.1.26-a33**. It lives on the printer's Linux board, shares the motion serial link with the touchscreen, and serves an OctoPrint-compatible API and a web UI on ports **5001** and **80**.
 
 ## Hardware
 
@@ -48,12 +48,14 @@ Orca / phone / laptop
 | USB-C CDC, 115200 | Full G-code, including `M2411` job control. Opening that port during a job that is already streaming from the touchscreen (or from ivibridge's native-start path) stalls the print. |
 | TCP **22** | Closed on a stock boot. `sshd` is on the rootfs and is not started. An ephemeral `/tmp` procedure is in [docs/home_session/RUNBOOK.md](docs/home_session/RUNBOOK.md). A login shell with no remote command starts a second copy of the UI, so every SSH command must be non-login (`ssh -T … -- 'command'`). |
 
-## Feature summary (ivibridge 0.1.19)
+## Feature summary (ivibridge 0.1.26)
 
 - **Web UI** on `:5001` and `:80`: Toolhead, Filament, Files, Console, Webcam (a separate camera), Calibration. Two independent columns from 1100 px; a phone layout below that.
 - **While a print is running** (a bridge job, a touchscreen job, or a firmware `WORKING_*` status) those first two boxes become **Status** and **Adjust**: progress, times, layer and Z, temperatures, file, Pause / Resume / Stop; and nozzle / bed targets, Z offset (`M290` babysteps), speed, flow, fan, and Save Z offset. Jog, Home, and other moves are hidden, and the daemon refuses them (HTTP 409).
 - **Orca Slicer** treats the printer as an OctoPrint host on port 5001. Upload and Print stores the file and uses the hook; there is no computer in the middle and no USB cable.
 - **Calibration**: XYZ (G33, always followed by leveling, because G33 wipes the mesh), auto-level (G29), and the Z-offset paper test, plus Run all. Optional **heated leveling** (`POST /api/ivi/cal/start` with `action: "level"` and `bed` 40–80 °C) heats the bed after the probe is checked, runs G29, saves, then turns the bed off. Cancel and any failure also turn the bed off. The probe is a **clip-on nozzle sensor**, so only the nozzle actual temperature has to be 40 °C or below (the same rule as the stock `checkTempForWizard`). The bridge sends **`M500` itself** after a successful G29 or G33; the firmware does not write EEPROM on its own. A round-bed **mesh map** on the Auto-level card draws the 7×7 grid over the 210 mm circle. The mesh is also in `GET /api/ivi/cal` as `level.grid`. See [docs/calibration.md](docs/calibration.md).
+- **Fans**: the part fan (P0) is tracked separately from the heatsink fan (P1), and `M106 S0` is sent as `M107`, because bare `M106` turns both fans on. See [a33_bridge/README.md](a33_bridge/README.md#fans).
+- **Job end**: heaters a slicer left on are turned off after a touchscreen job; the touchscreen app build in [tools/app_patches/](tools/app_patches/README.md) sends a single `M2411 S3` and its Complete button only closes the page.
 - **Console**: only allow-listed commands are sent. A line under Send says why the console is off or limited (link down, a calibration step waiting, a touchscreen job, or a print), and refusals from the bridge are shown there.
 - Mid-print baby steps, a persistent Auto-start flag, a file queue, and a Z-offset readout (reference height minus effective height) are in [a33_bridge/README.md](a33_bridge/README.md) and [a33_bridge/CHANGELOG.md](a33_bridge/CHANGELOG.md).
 
@@ -62,7 +64,8 @@ Orca / phone / laptop
 These are properties of stock Marlin V1.3.2-alpha on this machine, not of a particular slicer profile:
 
 - The stock touchscreen app never sends `M420 S1`, and **`G28` turns bed leveling off**. A saved mesh is not applied after a home unless the job's start G-code sends `M420 S1` after `G28`. (`GET /api/ivi/cal` reports `level.enabled`.)
-- On this firmware, `M106 S0` **without `P` turns both head fans on** (`S` is ignored). Use `M107` or `M106 P0 S0` on an FDM head. See [docs/stm32.md](docs/stm32.md#fans).
+- On this firmware, `M106 S0` **without `P` turns both head fans on** (`S` is ignored; P0 is the part fan, P1 the heatsink fan). Use `M107` or `M106 P0 S0` on an FDM head; the on-printer bridge rewrites `M106 S0` to `M107`. See [docs/stm32.md](docs/stm32.md#fans).
+- After a pause and resume the firmware is in **absolute E**, so a file that uses relative E (`M83`) must re-send `M83`. After a job ends the firmware parks the head itself. See [docs/stm32.md](docs/stm32.md#job-states-stop-and-pause).
 - `G29` is not on the console allow-list. Leveling runs only from the Calibration flow.
 - Motion firmware is not encrypted or signed (integrity is CRC-16 only). Head fans are on/off CAN frames. Tool heads talk on CAN2 (controller TX id `0x12`). Custom codes include `M2005`, `M2010`, `M2049`, `M2080`, `M2411 S1–S4`, and `M997`. Details: [docs/stm32.md](docs/stm32.md), [docs/supx_decompile_report.md](docs/supx_decompile_report.md).
 
@@ -72,7 +75,7 @@ A longer index, including older decompile notes, is [docs/README.md](docs/README
 
 | Path | Contents |
 |---|---|
-| [a33_bridge/](a33_bridge/README.md) | On-printer ivibridge 0.1.19: daemon sources, web UI, tests, install scripts. Changelog: [a33_bridge/CHANGELOG.md](a33_bridge/CHANGELOG.md). Built binaries are not in the tree; use `scripts/build.sh`. |
+| [a33_bridge/](a33_bridge/README.md) | On-printer ivibridge 0.1.26: daemon sources, web UI, tests, install scripts. Changelog: [a33_bridge/CHANGELOG.md](a33_bridge/CHANGELOG.md). Built binaries are not in the tree; use `scripts/build.sh`. |
 | [bridge/](bridge/README.md) | Optional computer-side OctoPrint service 0.1.19 (USB stream + kore upload), with macOS, Linux, and Windows installers in `bridge/install/`. Same allow-list, print-time Status / Adjust and motion lock, round mesh map, and upload pre-scan as the on-printer bridge. |
 | [orca/](orca/README.md) | Orca Slicer FDM delta profile (printer / filament / process + `.orca_printer` bundle) and an optional IVI header hook. |
 | [fusion/](fusion/README.md) | Autodesk Fusion post processors for the laser and CNC heads. Decoded from IVI 3licer test files; not yet run on hardware. Format notes: [docs/laser_cnc_gcode.md](docs/laser_cnc_gcode.md). |
@@ -97,7 +100,8 @@ A longer index, including older decompile notes, is [docs/README.md](docs/README
 | [firmware/Firmware/](firmware/Firmware/) | Stock firmware: `firmware` (UI app), `firmware.supx` (motion), `config.ini` / `config2.ini`. |
 | [firmware/stm32_dump/](firmware/stm32_dump/README.md) | 2026-11-10 read-only SWD dump: 512 KB flash, system ROM, blank OTP, option bytes. |
 | [tools/](tools/README.md) | Touch navigator, STM32 dump/probe helpers, framebuffer and tap helpers, A33 rescue kit, rcc QML packer, IviHook sources, command-map regenerators. |
-| [tools/ivi_hook/](tools/ivi_hook/README.md) | QML overlay sources (IviHook, in-print Adjust page, main window). Packed app binaries are not stored here. |
+| [tools/ivi_hook/](tools/ivi_hook/README.md) | QML overlay sources (IviHook, Status and Adjust pages, progress ring, main window) with their `SHA256SUMS`. Packed app binaries are not stored here. |
+| [tools/app_patches/](tools/app_patches/README.md) | Touchscreen app builds (checksums of the reference packs) and `no_second_stop.py`, the 4-byte patch that removes the duplicate `M2411 S3` at job end. |
 | [tools/rcc_repack/](tools/rcc_repack/README.md) | Relocate the app's QML resource tree so patches can be any size. |
 | [tools/a33_rescue/](tools/a33_rescue/README.md) | FEL and microSD rescue kit. See Recovery below. |
 | [tools/ivi_touch_nav/](tools/ivi_touch_nav/README.md) | v0.2.0 touchscreen navigator (injects taps over SSH). Tested against a simulated framebuffer; the hardware session is the runbook above. |
@@ -111,7 +115,7 @@ ivibridge writes to the A33 eMMC under `/userapp/ivibridge` (and, when the hook 
 
 1. Build with `a33_bridge/scripts/build.sh` (static ARMv7 daemon). Pack the hook from the fansync / stock baseline with [tools/rcc_repack/](tools/rcc_repack/README.md), never from a previously packed output.
 2. Copy the previous `ivibridge`, `www/index.html`, and `IVI-Main-Controller` aside as named backups.
-3. Install the new daemon and page together (the page uses fields only 0.1.19 provides). The hook can be installed on its own; touchscreen fan on/off from the web page needs it.
+3. Install the new daemon and page together (the page uses fields only 0.1.19 and later provide). The hook can be installed on its own; touchscreen fan on/off from the web page needs it.
 4. Restart with `ivibridge-ram.sh stop` then `boot.sh`. Confirm `ivibridge -V` / `GET /api/ivi/link`, that the page loads on `:5001` and `:80`, that the app is back, and that the log shows `qml hook poll`.
 5. Roll back by restoring the backup copies, then the same stop / `boot.sh`.
 
@@ -139,8 +143,8 @@ The STM32 on this board is **irreplaceable**.
 
 ## Status and known limits
 
-- ivibridge **0.1.19-a33** is the current on-printer release in this tree: web UI, Orca over the LAN, native start through the hook, print-time Status / Adjust, motion lock, calibration including heated leveling, and the round mesh map.
-- The board never reports fan state. The bridge records every `M106` / `M107` it forwards, starting unknown after a restart. The page follows that record. The stock Fan toggle does not, unless the optional fansync / hook-era app is installed (it polls `GET /api/fan`).
+- ivibridge **0.1.26-a33** is the current on-printer release in this tree: web UI, Orca over the LAN, native start through the hook, print-time Status / Adjust, motion lock, calibration including heated leveling and probe repeatability, the round mesh map, fan tracking, and heaters-off after a touchscreen job.
+- The board never reports fan state. The bridge records every `M106` / `M107` it forwards, starting unknown after a restart (a touchscreen job start records an unknown part fan as off). The page follows that record. The stock Fan toggle does not, unless the fansync / hook app is installed (it polls `GET /api/fan`).
 - There is no `M112` emergency stop in the bridge. Stop (cancel) is the stop control while printing.
 - The A33 Linux tree is set up for an OV5640 on the CSI port (YUV). There is no ffmpeg on the printer, so the on-board camera is unused. The Camera tab takes a snapshot or MJPEG URL from a separate camera, capped at 5 fps in the browser.
 - Laser and CNC Fusion posts, and laser/CNC jobs from Orca, have not been run on hardware.

@@ -50,7 +50,7 @@ Touchscreen Start does, in order **[V]**:
 3. `M2411 S2` (enter the working state). This is accepted only from the idle state.
 4. The file itself, paced by `CMD buffer:` on the screen port and by `ok`.
 
-End of file appends `M2411 S3` (and `M5` for laser/CNC). Pause is `M2410`. Resume is `M2411 S1`.
+End of file appends `M2411 S3` (and `M5` for laser/CNC) after the last line. The firmware answers it with `Finish stop` about 2 s later and parks the head itself; `M2411 S4` is not used by the app. The stock app injects a second `M2411 S3` that the firmware rejects, which the patched app no longer sends ([../tools/app_patches/](../tools/app_patches/README.md)). Pause is `M2410`. Resume is `M2411 S1`, after which the firmware is in absolute E. Details: [stm32.md](stm32.md#job-states-stop-and-pause).
 
 A job started from ivibridge (Orca, the web UI, or the control script) is started through the touchscreen app, so the sequence above is the app's own: the bridge uploads the file, a QML hook opens the Status page, and the stock RUN path starts it. While it runs the bridge refuses motion and any console G-code beyond a short allow-list. See [native_print.md](native_print.md).
 
@@ -58,7 +58,7 @@ A PC job on the USB-C port uses the same `M2411` codes on that port. The screen 
 
 ## Fans, in one line
 
-`M106 S0` with no `P` turns **both head fans on**. Use `M107` or `M106 P0 S0` on an FDM head. The auto heatsink-fan rule is on from boot, and with a laser head it forces P1 on every second. Full behaviour is in [stm32.md](stm32.md#fans).
+P0 is the part cooling fan and P1 is the heatsink fan. Bare `M106` turns **both head fans on** and ignores `S`, so `M106 S0` turns them on. Use `M107` or `M106 P0 S0` on an FDM head; the on-printer bridge rewrites `M106 S0` to `M107`. The auto heatsink-fan rule is on from boot, and with a laser head it forces P1 on every second. Full behaviour is in [stm32.md](stm32.md#fans).
 
 ## Hard limits
 
