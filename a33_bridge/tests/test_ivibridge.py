@@ -219,7 +219,7 @@ class T8_Safety(Base):
     def test_laser_and_auth(self):
         s, r = self.upload("laser.gcode", gcode(5, extra=["M3 S255", "G1 X1"])); self.assertEqual(s, 400); self.assertIn("S100", r["error"])
         s, r = self.upload("ctl.gcode", gcode(5, extra=["M2411 S3"])); self.assertEqual(s, 400)
-        for bad in ("M3 S50", "M4 S10", "M997", "M502", "G1 X500", "M104 S400", "M2001 S1"):
+        for bad in ("M3 S50", "M4 S10", "M997", "M502", "M501", "G1 X500", "M104 S400", "M2001 S1"):
             s, r = self.http("POST", "/api/printer/command", {"command": bad}); self.assertEqual(s, 400, bad)
         self.assertEqual(self.http("GET", "/api/printer", key="wrong")[0], 403)
         self.assertEqual(self.upload("a.gcode", gcode(3), key="wrong")[0], 403)
@@ -468,19 +468,27 @@ class T28_FanStateSync(Base):
     def test_fan_from_page_and_touchscreen(self):
         self.assertEqual(self.fan(), (None, [None, None]))
         self.http("POST", "/api/printer/command", {"command": "M106 S128"})
-        self.settle(lambda f: f == (50, [50, 50]))
+        self.settle(lambda f: f == (100, [100, 100]))                          # 0.1.23: no P = both fully on (S ignored)
         self.assertTrue(self.app.send("M107"))                                  # touchscreen toggle off
         self.settle(lambda f: f == (0, [0, 0]))
         self.assertTrue(self.app.send("M106"))                                  # touchscreen toggle on (no S = 255)
         self.settle(lambda f: f == (100, [100, 100]))
-        self.http("POST", "/api/printer/command", {"command": "M107 P0"})
-        self.settle(lambda f: f == (100, [0, 100]))
+        self.http("POST", "/api/printer/command", {"command": "M106 P0 S0"})
+        self.settle(lambda f: f == (0, [0, 100]))                              # 0.1.25: "fan" = PART fan (P0) only, heatsink P1 stays on
         self.http("POST", "/api/printer/command", {"command": "M106 P2 S10"})   # refused: no change
-        time.sleep(0.5); self.assertEqual(self.fan(), (100, [0, 100]))
+        time.sleep(0.5); self.assertEqual(self.fan(), (0, [0, 100]))
+        self.http("POST", "/api/printer/command", {"command": "M107 P1"})       # 0.1.23: M107 turns both off, P ignored
+        self.settle(lambda f: f == (0, [0, 0]))
+        self.http("POST", "/api/printer/command", {"command": "M106 P1 S255"})  # 0.1.25: heatsink fan alone does not turn the part-fan toggle on
+        self.settle(lambda f: f == (0, [0, 100])); time.sleep(0.3); self.assertEqual(self.fan(), (0, [0, 100]))
+        self.http("POST", "/api/printer/command", {"command": "M106 P0 S255"})
+        self.settle(lambda f: f == (100, [100, 100]))
+        self.http("POST", "/api/printer/command", {"command": "M106 P1 S0"})    # P1 off, part fan still on
+        self.settle(lambda f: f == (100, [100, 0]))
     def test_fan_from_job_stream(self):
         s, _ = self.upload("fan.gcode", gcode(5, ["M106 S51", "G1 X1 F1200"])); self.assertEqual(s, 201)
         self.wait_state(lambda j: j["state"] in ("Operational", "Cancelled") and j["progress"]["completion"] >= 100, 60)
-        self.settle(lambda f: f[0] == 20)
+        self.settle(lambda f: f == (100, [100, 100]))                          # 0.1.23: binary fans, no P = both on
     def test_page_reflects_fan(self):
         _, body = self.http("GET", "/", key=None); t = body.decode()
         self.assertIn("ivi.fan!=null", t); self.assertIn("fanClick", t)
@@ -507,9 +515,13 @@ class T29_FanEndpoint(Base):
         self.settle({"on": True, "fan": 100, "fans": [100, 100]})
         self.assertTrue(self.app.send("M107"))                                  # touchscreen toggle off
         self.settle({"on": False, "fan": 0, "fans": [0, 0]})
-        self.http("POST", "/api/printer/command", {"command": "M106 P1 S128"})  # page / web
-        self.settle({"on": True, "fan": 50, "fans": [0, 50]})
-        _, p = self.http("GET", "/api/printer"); self.assertEqual((p["ivi"]["fan"], p["ivi"]["fans"]), (50, [0, 50]))
+        self.http("POST", "/api/printer/command", {"command": "M106 P1 S128"})  # page / web (0.1.23: binary, on = 100)
+        self.settle({"on": False, "fan": 0, "fans": [0, 100]})                  # 0.1.25: on/fan = PART fan (P0); P1 is the heatsink fan
+        _, p = self.http("GET", "/api/printer"); self.assertEqual((p["ivi"]["fan"], p["ivi"]["fans"]), (0, [0, 100]))
+        self.http("POST", "/api/printer/command", {"command": "M106 P0 S128"})
+        self.settle({"on": True, "fan": 100, "fans": [100, 100]})
+        self.http("POST", "/api/printer/command", {"command": "M106 P0 S0"})
+        self.settle({"on": False, "fan": 0, "fans": [0, 100]})
     def test_read_only(self):
         n = len(self.sim.cmds())
         for m in ("POST", "PUT", "DELETE"):
@@ -524,7 +536,7 @@ class T29_FanEndpoint(Base):
 
 class T24_VersionAndHeadField(Base):
     def test_version(self):
-        s, l = self.http("GET", "/api/ivi/link"); self.assertEqual(l["version"], "0.1.19-a33")
+        s, l = self.http("GET", "/api/ivi/link"); self.assertEqual(l["version"], "0.1.26-a33")
         s, p = self.http("GET", "/api/printer"); self.assertEqual(p["ivi"]["head"], "")
 
     def test_icons_and_manifest_no_key_needed(self):
@@ -929,7 +941,7 @@ class SecondHttpPortBindFail(Base):
     def test_second_port_bind_failure_is_nonfatal(self):
         s, l = self.http("GET", "/api/ivi/link")
         self.assertEqual(s, 200, l)
-        self.assertEqual(l["version"], "0.1.19-a33")
+        self.assertEqual(l["version"], "0.1.26-a33")
         log = open(self.log).read()
         self.assertIn("continuing on %d only" % self.port, log)
         self.assertIn(":%d:" % self.port2, log)
@@ -1240,7 +1252,7 @@ class T31_SettingsAndZOffset(T30_NativeRequest):
         self.assertEqual(r["zoffset"].get("reference"), 233.22)
 
     def test_console_refuses_m665_and_m500(self):
-        for c in ("M665 H233.00", "M500"):
+        for c in ("M665 H233.00", "M500 S1", "M501", "M502"):          # 0.1.24: a bare M500 is allowed (idle only), see T42
             s, r = self.http("POST", "/api/printer/command", {"command": c})
             self.assertEqual(s, 400, (c, r))
             self.assertNotIn(c, self.sim.cmds())
@@ -1734,8 +1746,8 @@ class T33c_HeatedLeveling(_CalBase):
 
 
 class T37_ConsoleReason(_CalBase):
-    """0.1.19: the console says why it is off (calibration step pending, link down, print) and shows
-    the bridge's 409 / 400 refusals, including for Enter. M503 is allowed when idle."""
+    """0.1.19: the console says why it is off. M503 was always allowed; the 0.1.18 problem was a silently
+    disabled Send during calibration prompts and Enter hiding the 409 (g(..., quiet=true))."""
     def test_m503_allowed_idle_refused_with_reason_during_cal(self):
         s, r = self.http("POST", "/api/printer/command", {"command": "M503"}); self.assertEqual(s, 204, r)
         self.start("level"); self.wait_cal(lambda j: j["phase"] == "prompt_bed")
@@ -1754,9 +1766,276 @@ class T37_ConsoleReason(_CalBase):
         i = text.index("async function csend(")
         fn = text[i:text.index("\nvar CAL=", i)]
         self.assertIn("j.error", fn); self.assertIn("className='ce'", fn)
-        self.assertNotIn("g([c],true)", fn)               # the 409 must reach the console (not a quiet request)
+        self.assertNotIn("g([c],true)", fn)               # 0.1.18: quiet=true swallowed the 409
         self.assertNotIn("id=cbtn class=\"btn u\"", text); self.assertNotRegex(text, r"id=cbtn class=[^>]*\bu\b")
 
+
+
+class T38_ProbeRepeatability(_CalBase):
+    """0.1.22: M48 probe repeatability (action "repeat"). Same gates as heated leveling; saves nothing."""
+    extra_env = dict(_CalBase.extra_env, IVIB_CAL_HEAT_MS="3000", IVIB_CAL_M48_MS="6000", IVIB_CAL_M48_SETTLE_MS="200")
+
+    def post(self, body, expect=200):
+        s, r = self.http("POST", "/api/ivi/cal/start", body)
+        self.assertEqual(s, expect, r)
+        return r
+
+    def cancel(self, phase="fail"):
+        s, r = self.http("POST", "/api/ivi/cal/cancel", {"action": "cancel"})
+        self.assertEqual(s, 200, r)
+        return self.wait_cal(lambda j: j["phase"] == phase, 10)
+
+    def to_attach(self, body):
+        self.post(body)
+        self.wait_cal(lambda j: j["phase"] == "prompt_bed"); self.confirm()
+        return self.wait_cal(lambda j: j["phase"] == "prompt_attach", 15)
+
+    def run_to_remove(self, body, timeout=25):
+        bed = body.get("bed")
+        self.to_attach(body); self.confirm()
+        if bed:
+            self.wait_cal(lambda j: j["phase"] == "heat_bed" and "M140 S%d" % bed in self.cmds_plain(), 10)
+            self.sim.b = bed - 0.6
+        return self.wait_cal(lambda j: j["phase"] == "prompt_remove", timeout)
+
+    def m48_cmds(self):
+        return [c for c in self.cmds_plain() if c.startswith("M48")]
+
+    def wait_cmd(self, cmd, t=8):
+        end = time.time() + t
+        while time.time() < end and cmd not in self.cmds_plain():
+            time.sleep(0.1)
+        self.assertIn(cmd, self.cmds_plain())
+
+    # ---- success, parse, order
+    def test_success_left_side_parse_and_order(self):
+        self.sim.m48_spread = 0.012
+        j = self.run_to_remove({"action": "repeat", "n": 6, "x": -60, "y": 0})
+        r = j["repeat"]
+        self.assertEqual(self.m48_cmds(), ["M48 P6 V2 X-60.0 Y0.0"])
+        self.assertTrue(r["done"]); self.assertEqual((r["n"], r["got"], r["x"], r["y"]), (6, 6, -60.0, 0.0))
+        pat = [0.0, 0.5, -0.5, 0.2, -0.2, 0.1]
+        zs = [round(0.150 + 0.012 * v, 3) for v in pat]
+        self.assertEqual(r["samples"], zs)
+        mean = sum(zs) / 6; sd = (sum((z - mean) ** 2 for z in zs) / 6) ** 0.5
+        self.assertAlmostEqual(r["mean"], mean, places=5); self.assertAlmostEqual(r["sigma"], sd, places=5)
+        self.assertAlmostEqual(r["range"], max(zs) - min(zs), places=3); self.assertAlmostEqual(r["range"], 0.012, places=3)
+        self.assertAlmostEqual(r["min"], min(zs), places=3); self.assertAlmostEqual(r["max"], max(zs), places=3)
+        self.assertEqual(r["verdict"], "good"); self.assertIsNone(r["bed"])
+        self.assertEqual(r["limits"]["nmin"], 4); self.assertEqual(r["limits"]["nmax"], 20); self.assertEqual(r["limits"]["radius"], 80)
+        self.assertIn("take the probe off", (j.get("prompt") or "").lower())
+        self.confirm()
+        j = self.wait_cal(lambda j: j["phase"] == "done", 8)
+        c = self.cmds_plain()
+        order = [c.index(x) for x in ("G28", "G0 X0 Y0 Z100 F1000", "M119", "M48 P6 V2 X-60.0 Y0.0")]
+        self.assertEqual(order, sorted(order), c)
+        self.assertGreater(len(c) - 1 - c[::-1].index("G0 X0 Y0 Z100 F1000"), c.index("M48 P6 V2 X-60.0 Y0.0"))   # moves up after the test
+        for bad in ("M500", "G29", "G30", "G33", "M140 S0", "M48"):
+            self.assertNotIn(bad, c)                         # nothing saved, no leveling, cold bed untouched
+        self.assertEqual(self.sim.saved, [])
+        self.assertEqual(len(j["repeat"]["history"]), 1)
+        h = j["repeat"]["history"][0]
+        self.assertEqual((h["n"], h["x"], h["y"], h["verdict"]), (6, -60.0, 0.0, "good"))
+        self.assertIsNone(h["bed"])
+
+    def test_defaults_center_ten_samples(self):
+        j = self.run_to_remove({"action": "repeat"})
+        self.assertEqual(self.m48_cmds(), ["M48 P10 V2 X0.0 Y0.0"])
+        self.assertEqual((j["repeat"]["n"], j["repeat"]["got"]), (10, 10))
+        self.confirm(); self.wait_cal(lambda j: j["phase"] == "done", 8)
+
+    def test_verdict_thresholds_and_history_order(self):
+        # spread == range of the first four samples; 0.020 and 0.050 are inclusive of "fair"
+        for spread, want in ((0.018, "good"), (0.020, "fair"), (0.050, "fair"), (0.052, "poor")):
+            self.sim.m48_spread = spread
+            j = self.run_to_remove({"action": "repeat", "n": 4, "x": 0, "y": -60 if want == "fair" else 60})
+            self.assertAlmostEqual(j["repeat"]["range"], spread, places=3)
+            self.assertEqual(j["repeat"]["verdict"], want, (spread, j["repeat"]))
+            self.confirm(); self.wait_cal(lambda j: j["phase"] == "done", 8)
+        j = self.wait_cal(lambda j: True)
+        self.assertEqual([h["verdict"] for h in j["repeat"]["history"]], ["poor", "fair", "fair", "good"])   # newest first
+        self.assertEqual([h["y"] for h in j["repeat"]["history"]], [60.0, -60.0, -60.0, 60.0])
+
+    def test_missing_summary_lines_computed_from_samples(self):
+        self.sim.m48_mode = "nomean"; self.sim.m48_spread = 0.03
+        j = self.run_to_remove({"action": "repeat", "n": 5})
+        r = j["repeat"]
+        zs = [round(0.150 + 0.03 * v, 3) for v in (0.0, 0.5, -0.5, 0.2, -0.2)]
+        self.assertAlmostEqual(r["mean"], sum(zs) / 5, places=5)
+        self.assertAlmostEqual(r["range"], 0.03, places=3); self.assertEqual(r["verdict"], "fair")
+        self.confirm(); self.wait_cal(lambda j: j["phase"] == "done", 8)
+
+    # ---- validation
+    def test_request_validation(self):
+        for body in ({"action": "repeat", "n": 3}, {"action": "repeat", "n": 21}, {"action": "repeat", "n": 10.5},
+                     {"action": "repeat", "n": "abc"}, {"action": "repeat", "x": 70, "y": 50}, {"action": "repeat", "x": 80.5},
+                     {"action": "repeat", "x": "foo"}, {"action": "level", "n": 10}, {"action": "xyz", "x": 10},
+                     {"action": "paper", "y": 5}):
+            self.post(body, expect=400)
+        self.assertFalse(self.wait_cal(lambda j: True)["busy"])
+        self.assertEqual(self.m48_cmds(), [])
+        r = self.post({"action": "repeat", "x": 80, "y": 0, "n": 20}); self.assertEqual(r["cal"]["repeat"]["n"], 20)
+        self.post({"action": "repeat"}, expect=409)             # already running
+        self.cancel()
+        r = self.post({"action": "repeat", "bed": 95}); self.assertEqual(r["cal"]["bed_target"], 80); self.cancel()
+        r = self.post({"action": "repeat", "bed": 20}); self.assertEqual(r["cal"]["bed_target"], 40); self.cancel()
+        r = self.post({"action": "repeat", "n": 4, "x": -56, "y": -56}); self.assertEqual(r["cal"]["repeat"]["x"], -56.0); self.cancel()
+        self.assertNotIn("M140 S0", self.cmds_plain())            # nothing was heated
+
+    # ---- cancel at each prompt
+    def test_cancel_at_bed_and_attach_prompts(self):
+        self.post({"action": "repeat"}); self.wait_cal(lambda j: j["phase"] == "prompt_bed")
+        j = self.cancel(); self.assertIn("cancelled", j["error"])
+        j = self.to_attach({"action": "repeat", "n": 5})
+        self.assertNotIn("M48", " ".join(self.cmds_plain()))
+        j = self.cancel(); self.assertIn("cancelled", j["error"]); self.assertIn("remove it", j["error"])
+        time.sleep(0.5)
+        c = self.cmds_plain()
+        self.assertEqual(self.m48_cmds(), []); self.assertNotIn("M140 S0", c); self.assertNotIn("M500", c)
+
+    def test_cancel_at_remove_prompt_hot_turns_bed_off_once(self):
+        j = self.run_to_remove({"action": "repeat", "n": 4, "bed": 60})
+        self.assertEqual(self.sim.bt, 0.0)                       # bed already off before the remove prompt
+        self.assertEqual(self.cmds_plain().count("M140 S0"), 1)
+        self.assertIn("heater is off", j["prompt"])
+        s, r = self.http("POST", "/api/ivi/cal/cancel", {"action": "cancel"}); self.assertEqual(s, 200, r)
+        self.wait_cal(lambda j: j["phase"] in ("fail", "done"), 8)
+        time.sleep(0.6)
+        self.assertEqual(self.cmds_plain().count("M140 S0"), 1)
+        self.assertNotIn("M500", self.cmds_plain())
+
+    def test_cancel_while_heating_turns_bed_off_no_m48(self):
+        self.to_attach({"action": "repeat", "bed": 70}); self.confirm()
+        self.wait_cal(lambda j: j["phase"] == "heat_bed" and "M140 S70" in self.cmds_plain(), 10)
+        self.cancel()
+        self.wait_cmd("M140 S0")
+        self.assertEqual(self.m48_cmds(), [])
+        end = time.time() + 3
+        while time.time() < end and self.sim.bt != 0.0: time.sleep(0.05)
+        self.assertEqual(self.sim.bt, 0.0)
+        c = self.cmds_plain(); self.assertLess(c.index("M140 S70"), c.index("M140 S0"))
+
+    def test_cancel_during_run_waits_for_m48_then_bed_off(self):
+        self.sim.m48_delay = 0.5
+        self.to_attach({"action": "repeat", "n": 4, "bed": 50}); self.confirm()
+        self.wait_cal(lambda j: j["phase"] == "heat_bed" and "M140 S50" in self.cmds_plain(), 10)
+        self.sim.b = 49.5
+        j = self.wait_cal(lambda j: j["phase"] == "run" and j["repeat"]["got"] >= 1, 15)
+        self.assertFalse(j["repeat"]["done"]); self.assertGreater(j["progress"], 20)
+        s, r = self.http("POST", "/api/ivi/cal/cancel", {"action": "cancel"}); self.assertEqual(s, 200, r)
+        self.assertTrue(self.http("GET", "/api/ivi/cal")[1]["busy"])      # still waiting for the M48 in flight
+        self.assertNotIn("M140 S0", self.cmds_plain())                  # never cut the bed mid-probe
+        j = self.wait_cal(lambda j: j["phase"] == "fail", 12)
+        self.assertIn("cancelled", j["error"])
+        self.assertEqual(len(self.m48_cmds()), 1)
+        self.wait_cmd("M140 S0")
+        c = self.cmds_plain(); self.assertGreater(c.index("M140 S0"), c.index(self.m48_cmds()[0]))
+        self.assertNotIn("M410", c); self.assertNotIn("M500", c)
+
+    # ---- gates
+    def test_hot_nozzle_gate_nozzle_only(self):
+        self.sim.report_s = 0.3; self.sim.next_report = 0
+        self.sim.b = 70.0; self.sim.t = 30.0
+        self.wait_cal(lambda j: j.get("bed") == 70.0 and j.get("nozzle") == 30.0, 15)
+        self.post({"action": "repeat"}); self.wait_cal(lambda j: j["phase"] == "prompt_bed"); self.cancel()     # hot bed alone is fine
+        self.sim.t = 120.0
+        self.wait_cal(lambda j: j.get("nozzle") == 120.0, 15)
+        self.post({"action": "repeat", "bed": 60})
+        j = self.wait_cal(lambda j: j["phase"] == "cool", 8)
+        self.assertIn("nozzle", (j.get("prompt") or "").lower())
+        time.sleep(0.6)
+        c = self.cmds_plain()
+        for bad in ("G28", "M119", "M140 S60", "M48"):
+            self.assertNotIn(bad, " ".join(x for x in c))
+        self.sim.t = 39.5
+        self.wait_cal(lambda j: j["phase"] == "prompt_bed", 10)
+        self.cancel()
+        self.assertEqual(self.m48_cmds(), [])
+
+    def test_probe_not_detected_retries_without_m48(self):
+        self.sim.probe_present = False
+        self.to_attach({"action": "repeat"}); self.confirm()
+        self.wait_cal(lambda j: j["phase"] == "attach_retry", 10)
+        self.assertEqual(self.m48_cmds(), [])
+        self.sim.probe_present = True; self.confirm()
+        j = self.wait_cal(lambda j: j["phase"] == "prompt_remove", 20)
+        self.assertEqual(len(self.m48_cmds()), 1)
+        self.confirm(); self.wait_cal(lambda j: j["phase"] == "done", 8)
+
+    # ---- heated flow
+    def test_heated_order_bed_off_after_probing_before_remove(self):
+        self.to_attach({"action": "repeat", "n": 5, "bed": 60, "x": -60, "y": 0}); self.confirm()
+        j = self.wait_cal(lambda j: j["phase"] == "heat_bed" and "M140 S60" in self.cmds_plain(), 10)
+        self.assertEqual(j["bed_target"], 60); self.assertEqual(j["repeat"]["bed"], 60)
+        time.sleep(0.6)
+        self.assertEqual(self.m48_cmds(), [])                    # bed cold: waiting
+        self.sim.b = 59.4
+        j = self.wait_cal(lambda j: j["phase"] == "prompt_remove", 20)
+        self.assertIn("heater is off", j["prompt"])
+        self.assertEqual(self.sim.bt, 0.0)
+        call = self.sim.m48_calls[0]; self.assertEqual((call[2], call[1] >= 59.0), (60.0, True))   # probed with the bed on and hot
+        self.confirm(); j = self.wait_cal(lambda j: j["phase"] == "done", 8)
+        c = self.cmds_plain()
+        order = [c.index(x) for x in ("G28", "M119", "M140 S60", "M48 P5 V2 X-60.0 Y0.0", "M140 S0")]
+        self.assertEqual(order, sorted(order), c)
+        self.assertEqual(c.count("M140 S0"), 1)
+        self.assertNotIn("M190 S60", c); self.assertNotIn("M500", c); self.assertNotIn("G29", c)
+        self.assertEqual(j["repeat"]["history"][0]["bed"], 60)
+
+    def test_m48_refusals_fail_and_turn_hot_bed_off(self):
+        for mode, needle in (("unhomed", "Home"), ("oob", "out of bounds"), ("fail", "Probing Failed")):
+            self.sim.m48_mode = mode
+            self.sim.bt = 0.0; self.sim.b = 22.0
+            n0 = len(self.cmds_plain())
+            self.to_attach({"action": "repeat", "n": 6, "bed": 45}); self.confirm()
+            self.wait_cal(lambda j: j["phase"] == "heat_bed" and self.cmds_plain()[n0:].count("M140 S45") == 1, 10)
+            self.sim.b = 45.0
+            j = self.wait_cal(lambda j: j["phase"] == "fail", 15)
+            self.assertIn(needle, j["error"], (mode, j["error"])); self.assertIn("remove it", j["error"])
+            if mode == "fail": self.assertEqual(j["repeat"]["got"], 2); self.assertFalse(j["repeat"]["done"])
+            end = time.time() + 6
+            while time.time() < end and self.cmds_plain()[n0:].count("M140 S0") < 1: time.sleep(0.1)
+            c = self.cmds_plain()[n0:]
+            self.assertEqual(c.count("M140 S0"), 1, (mode, c)); self.assertNotIn("M500", c)
+            self.assertEqual(self.sim.bt, 0.0)
+
+    def test_timeout_turns_bed_off_and_keeps_partial_data(self):
+        self.sim.m48_mode = "hang"
+        self.to_attach({"action": "repeat", "bed": 60}); self.confirm()
+        self.wait_cal(lambda j: j["phase"] == "heat_bed" and "M140 S60" in self.cmds_plain(), 10)
+        self.sim.b = 60.0
+        j = self.wait_cal(lambda j: j["phase"] == "fail", 20)
+        self.assertIn("timed out", j["error"]); self.assertEqual(j["repeat"]["got"], 0)
+        self.wait_cmd("M140 S0")
+        self.assertNotIn("M500", self.cmds_plain())
+
+    # ---- console never gets M48 / G29 / G30 / G33
+    def test_console_refuses_probe_commands(self):
+        for cmd in ("M48", "M48 P10", "m48 P5 V2 X0 Y0", "G30", "G30 X0 Y0", "G29", "G33", "G33 P4"):
+            s, r = self.http("POST", "/api/printer/command", {"command": cmd})
+            self.assertGreaterEqual(s, 400, (cmd, r))
+        s, r = self.http("POST", "/api/printer/command", {"commands": ["G91", "M48 P4", "G90"]})
+        self.assertGreaterEqual(s, 400, r)
+        self.post({"action": "repeat"}); self.wait_cal(lambda j: j["phase"] == "prompt_bed")
+        s, r = self.http("POST", "/api/printer/command", {"command": "M48 P4"}); self.assertGreaterEqual(s, 400, r)
+        self.cancel()
+        c = " ".join(self.cmds_plain())
+        for bad in ("M48", "G30", "G29", "G33"): self.assertNotIn(bad, c)
+
+    def test_save_commands_refused_while_calibrating(self):         # 0.1.24: M92 E / M500 are idle-only
+        self.post({"action": "repeat"}); self.wait_cal(lambda j: j["phase"] == "prompt_bed")
+        for c in ("M92 E1150", "M500"):
+            s, r = self.http("POST", "/api/printer/command", {"command": c}); self.assertEqual(s, 409, (c, r))
+        self.cancel()
+        c = self.cmds_plain()
+        self.assertNotIn("M500", c); self.assertFalse(any(x.startswith("M92") for x in c))
+
+    def test_page_has_repeatability_card(self):
+        s, body = self.http("GET", "/", key=None)
+        text = body.decode() if isinstance(body, (bytes, bytearray)) else body
+        for needle in ("id=calrepcard", "Probe repeatability (M48)", "Run repeatability test", "id=calrn", "id=calrpt", "Left, 60 mm out",
+                       "calStart('repeat')", "function renderRep(", "body.n=n", "Std deviation", "Range (max", "Recent runs"):
+            self.assertIn(needle, text)
 
 def layered_gcode(layers=6, per_layer=120):
     """Orca-like: relative E (M83), a Z move per layer, z-hop travel that does not extrude."""
@@ -1795,13 +2074,13 @@ class T34_PrintNetJob(Base):
             if pr.get("speed") == 120 and pr.get("flow") == 95 and (pr.get("layer") or 0) >= 2: break
             time.sleep(0.2)
         self.assertTrue(pr["active"]); self.assertEqual(pr["source"], "network"); self.assertEqual(pr["file"], "layers.gcode")
-        # adjust commands reach the printer between job lines, not after the print
+        # adjust commands reach the printer between job lines, not after the print (0.1.18 queued them to the end)
         s, j = self.http("GET", "/api/job"); self.assertEqual(j["state"], "Printing")
         for c in ("M220 S120", "M221 S95", "M106 S128", "M104 S205", "M140 S60", "M290 Z0.02"): self.assertIn(c, self.sim.cmds())
         self.assertEqual((pr["speed"], pr["flow"]), (120, 95))
         self.assertGreaterEqual(pr["layer"], 2)
         self.assertAlmostEqual(pr["z"], 0.3 + 0.2 * (pr["layer"] - 1), places=2)   # z-hops are not layers
-        self.assertEqual(p["ivi"]["fan"], 50)
+        self.assertEqual(p["ivi"]["fan"], 100)                                      # 0.1.23: M106 S128 without P = both fans fully on
         for c in MOTION: self.assertNotIn(c, self.sim.cmds())
         # pause / resume / cancel stay available
         s, r = self.http("POST", "/api/job", {"command": "cancel"}); self.assertEqual(s, 200, r)
@@ -1869,12 +2148,56 @@ class T35_PrintTouchscreenJob(T30_NativeRequest):
         self.assertNotIn("M104 S215", self.sim.cmds())
         for c in ("G28", "G1 X10 F1200", "G1 Z5 F300", "G1 E5 F300"): self.assertNotIn(c, self.sim.cmds())
 
+class T38_TouchscreenProgress(Base):
+    """0.1.20: /api/ivi/settings carries the slicer's M73 P/R progress of a touchscreen job for the Status page."""
+    net_stream = False
+    def prog(self):
+        s, r = self.http("GET", "/api/ivi/settings"); self.assertEqual(s, 200, r)
+        self.assertIn("progress", r); return r["progress"]
+
+    def test_null_when_idle_and_keys_unchanged(self):
+        s, r = self.http("GET", "/api/ivi/settings")
+        self.assertIsNone(r["progress"])
+        for k in ("autostart", "zoffset"): self.assertIn(k, r)
+
+    def test_null_during_job_before_any_m73(self):
+        self.assertTrue(self.app.send("M2411 S2", wait=False)); time.sleep(0.3)
+        for c in ("M83", "G1 Z0.30 F600", "G1 X1 Y1 E0.05"): self.assertTrue(self.app.send(c), c)
+        self.assertIsNone(self.prog())
+
+    def test_pct_and_countdown_from_m73(self):
+        self.assertTrue(self.app.send("M2411 S2", wait=False)); time.sleep(0.3)
+        self.assertTrue(self.app.send("M73 P42 R10"))
+        p = self.prog()
+        self.assertEqual(p["pct"], 42.0); self.assertEqual(p["source"], "m73")
+        self.assertTrue(598 <= p["left_s"] <= 600, p)
+        time.sleep(1.2)
+        p2 = self.prog()
+        self.assertTrue(p2["left_s"] <= p["left_s"] - 1, (p, p2))   # counts down between M73 lines
+        self.assertTrue(self.app.send("M73 P98 R0"))
+        p = self.prog(); self.assertEqual(p["pct"], 98.0); self.assertEqual(p["left_s"], 0)
+
+    def test_pct_without_r_omits_left(self):
+        self.assertTrue(self.app.send("M2411 S2", wait=False)); time.sleep(0.3)
+        self.assertTrue(self.app.send("M73 P7"))
+        p = self.prog(); self.assertEqual(p["pct"], 7.0); self.assertNotIn("left_s", p)
+
+    def test_clamped_and_cleared_when_job_ends_and_not_carried_to_next(self):
+        self.assertTrue(self.app.send("M2411 S2", wait=False)); time.sleep(0.3)
+        self.assertTrue(self.app.send("M73 P250 R3"))
+        self.assertEqual(self.prog()["pct"], 100.0)
+        self.app.send("M2411 S3", wait=False); time.sleep(3.6)
+        self.assertIsNone(self.prog())
+        self.assertTrue(self.app.send("M2411 S2", wait=False)); time.sleep(0.3)
+        self.assertIsNone(self.prog())                       # a new job starts clean (no stale 100 %)
+
 class T36_StatusAdjustPage(Base):
     def test_page_has_status_and_adjust(self):
         s, body = self.http("GET", "/", key=None)
         text = body.decode() if isinstance(body, (bytes, bytearray)) else body
         for needle in ("id=p_status", "id=p_adj", "function setPrinting(", "function renderPrint(", "body.printing #p_tool",
-                       "data-c=M220", "data-c=M221", "azoff(1)", "afan(", "printadj", "id=col_left", "id=col_right"):
+                       "data-c=M220", "data-c=M221", "azoff(1)", "afan(", "printadj", "id=col_left", "id=col_right",
+                       "src==='network'||src==='bridge'"):
             self.assertIn(needle, text)
         # Status takes Toolhead's place (left column), Adjust takes Filament's place (right column)
         self.assertLess(text.index("id=col_left"), text.index("id=p_status")); self.assertLess(text.index("id=p_status"), text.index("id=p_tool"))
@@ -1900,6 +2223,352 @@ console.log(JSON.stringify({p:meshAt(g,-70,-105),c:meshAt(g,0,0),m:meshAt(g,-87.
         self.assertAlmostEqual(out["m"], 5.5)        # middle of the I0..1 / J0..1 cell
         self.assertAlmostEqual(out["e"], 66)         # far corner I6 J6
         self.assertEqual(out["ins"], 29); self.assertFalse(out["corner"]); self.assertTrue(out["edge"])
+
+
+class T39_JobSource(T30_NativeRequest):
+    """0.1.21: Orca upload-and-print and the web Print button are labeled as bridge jobs,
+    not touchscreen jobs. A start from the screen itself stays touchscreen."""
+
+    def start_app_print(self, cmds=None):
+        self.assertTrue(self.app.send("M2411 S2", wait=False)); time.sleep(0.4)
+        for c in (cmds or ["M83", "G1 Z0.30 F600", "G1 X1 Y1 E0.05"]):
+            self.assertTrue(self.app.send(c), c)
+
+    def test_orca_upload_and_print_is_bridge_job(self):
+        self.ack_soon("opened")
+        s, r = self.upload("orca.gcode", gcode(4), start=True)
+        self.assertEqual(s, 201, r)
+        self.start_app_print()
+        s, p = self.http("GET", "/api/printer"); pr = p["ivi"]["print"]
+        self.assertTrue(pr["active"]); self.assertEqual(pr["source"], "bridge")
+        self.assertEqual(pr["file"], "orca.gcode")
+        self.assertFalse(p["ivi"]["touchscreen_job"])
+        s, j = self.http("GET", "/api/job")
+        self.assertEqual(j["ivi"]["source"], "bridge")
+        self.assertEqual(j["job"]["file"]["name"], "orca.gcode")
+        self.assertEqual(j["job"]["file"]["origin"], "local")
+        # 0.1.20 M73 progress still applies: the app is still the one sending the file
+        self.assertTrue(self.app.send("M73 P42 R10"))
+        s, st = self.http("GET", "/api/ivi/settings")
+        self.assertEqual(st["progress"]["pct"], 42.0)
+        self.assertEqual(st["progress"]["source"], "m73")
+
+    def test_real_touchscreen_job_is_still_touchscreen(self):
+        self.start_app_print()
+        s, p = self.http("GET", "/api/printer"); pr = p["ivi"]["print"]
+        self.assertTrue(pr["active"]); self.assertEqual(pr["source"], "touchscreen")
+        self.assertTrue(p["ivi"]["touchscreen_job"])
+        self.assertIsNone(pr["file"])
+        s, j = self.http("GET", "/api/job")
+        self.assertEqual(j["ivi"]["source"], "touchscreen")
+        self.assertIsNone(j["job"]["file"]["name"])
+        self.assertEqual(j["job"]["file"]["origin"], "printer")
+
+    def test_web_page_print_is_bridge_job(self):
+        s, r = self.upload("web.gcode", gcode(3), start=False)
+        self.assertEqual(s, 201, r)
+        self.ack_soon("opened")
+        s, r = self.http("POST", "/api/ivi/files", {"action": "print", "name": "web.gcode"})
+        self.assertEqual(s, 200, r)
+        self.start_app_print()
+        s, p = self.http("GET", "/api/printer"); pr = p["ivi"]["print"]
+        self.assertTrue(pr["active"]); self.assertEqual(pr["source"], "bridge")
+        self.assertEqual(pr["file"], "web.gcode")
+        self.assertFalse(p["ivi"]["touchscreen_job"])
+        s, j = self.http("GET", "/api/job")
+        self.assertEqual(j["ivi"]["source"], "bridge")
+        self.assertEqual(j["job"]["file"]["name"], "web.gcode")
+
+    def test_m2411_before_ack_is_still_a_bridge_job(self):
+        # The app can start the file and emit M2411 S2 before it acks the hook.
+        def run():
+            time.sleep(0.15)
+            r = self.peek()
+            if r and r.get("pending"):
+                self.app.send("M2411 S2", wait=False)
+                time.sleep(0.05)
+                self.ack(r["id"], ok=1, result="opened")
+        threading.Thread(target=run, daemon=True).start()
+        s, r = self.upload("race.gcode", gcode(3), start=True)
+        self.assertEqual(s, 201, r)
+        time.sleep(0.3)
+        for c in ("M83", "G1 Z0.30 F600"):
+            self.assertTrue(self.app.send(c), c)
+        s, p = self.http("GET", "/api/printer"); pr = p["ivi"]["print"]
+        self.assertTrue(pr["active"]); self.assertEqual(pr["source"], "bridge")
+        self.assertEqual(pr["file"], "race.gcode")
+        self.assertFalse(p["ivi"]["touchscreen_job"])
+
+def ncs(n, body):
+    line = "N%d %s" % (n, body); c = 0
+    for ch in line.encode(): c ^= ch
+    return "%s*%d" % (line, c)
+
+class T40_FanOffRewrite(Base):
+    """0.1.23: the IVI firmware's M106 without P turns both fans fully on and ignores S, so a bare M106 S0
+    is sent to the STM32 as M107 (app relay, console/page, job stream). P forms and S>0 are untouched."""
+    def fan(self):
+        _, p = self.http("GET", "/api/printer"); return p["ivi"]["fan"], p["ivi"]["fans"]
+    def settle(self, want, timeout=5):
+        end = time.time() + timeout
+        while time.time() < end and self.fan() != want: time.sleep(0.1)
+        self.assertEqual(self.fan(), want)
+    def wait_n(self, n, timeout=5):
+        end = time.time() + timeout
+        while time.time() < end and len(self.sim.cmds()) < n: time.sleep(0.05)
+        time.sleep(0.2); return self.sim.cmds()
+    def test_app_relay_rewrites_bare_s0_only(self):
+        sent = ["M106 S0", "M106 S0.0", "m106 s0", "M106 S0 ; part fan off", "M106  S0.000\r", "M106 S-0",
+                "M106 P0 S0", "M106 P1 S0", "M106 S0 P1", "M106 S255", "M106 S0.5", "M106", "M106 S", "M106 S0 A1", "M1060 S0", "M107"]
+        want = ["M107", "M107", "M107", "M107", "M107", "M107",
+                "M106 P0 S0", "M106 P1 S0", "M106 S0 P1", "M106 S255", "M106 S0.5", "M106", "M106 S", "M106 S0 A1", "M1060 S0", "M107"]
+        oks0 = self.app.oks
+        for c in sent: self.assertTrue(self.app.send(c), c)                     # one line in, one ok back
+        self.assertEqual(self.app.oks - oks0, len(sent))
+        self.assertEqual(self.wait_n(len(want)), want)
+        self.assertFalse(any("Resend" in l or "Error" in l for l in self.app.lines))
+    def test_app_relay_keeps_line_number_and_recomputes_checksum(self):
+        for i, (body, out) in enumerate([("M106 S0", "M107"), ("M106 S0.0", "M107"), ("M106 P1 S0", "M106 P1 S0"),
+                                          ("M106 S0 ;off", "M107"), ("M106 S200", "M106 S200")], 1):
+            self.assertTrue(self.app.send(ncs(i, body)), body)
+        got = self.wait_n(5)
+        self.assertEqual(got[0], ncs(1, "M107")); self.assertEqual(got[1], ncs(2, "M107"))
+        self.assertEqual(got[2], ncs(3, "M106 P1 S0")); self.assertEqual(got[3], ncs(4, "M107"))
+        self.assertEqual(got[4], ncs(5, "M106 S200"))
+        self.assertEqual(self.sim.executed, [1, 2, 3, 4, 5])                    # the fake STM32 accepted every checksum
+        self.assertFalse(any("checksum" in l or "Resend" in l for l in self.sim.emitted))
+    def test_console_rewrites_and_reports_fan_state(self):
+        self.assertTrue(self.app.send("M106"))                                  # touchscreen toggle on
+        self.settle((100, [100, 100]))
+        s, r = self.http("POST", "/api/printer/command", {"command": "M106 S0"}); self.assertEqual(s, 204, r)
+        self.settle((0, [0, 0]))
+        self.http("POST", "/api/printer/command", {"command": "M106 S128"}); self.settle((100, [100, 100]))
+        self.http("POST", "/api/printer/command", {"command": "m106 s0"}); self.settle((0, [0, 0]))
+        self.http("POST", "/api/printer/command", {"command": "M106 P1 S255"}); self.settle((0, [0, 100]))
+        self.http("POST", "/api/printer/command", {"command": "M106 P1 S0"}); self.settle((0, [0, 0]))
+        self.http("POST", "/api/printer/command", {"command": "M106 P0"}); self.settle((100, [100, 0]))
+        cm = self.wait_n(7)
+        self.assertEqual([c for c in cm if c.startswith("M10")], ["M106", "M107", "M106 S128", "M107", "M106 P1 S255", "M106 P1 S0", "M106 P0"])
+        _, d = self.http("GET", "/api/ivi/console"); con = [l["text"] for l in d["lines"] if l["dir"] == ">"]
+        self.assertNotIn("M106 S0", con)
+        with open(self.log) as f: self.assertIn("M106 S0 sent as M107", f.read())
+    def test_app_s0_after_on_tracks_off(self):
+        self.assertTrue(self.app.send("M106 S255")); self.settle((100, [100, 100]))
+        self.assertTrue(self.app.send("M106 S0")); self.settle((0, [0, 0]))
+        self.assertTrue(self.app.send("M106 P0 S0")); self.assertTrue(self.app.send("M106 P1 S9")); self.settle((0, [0, 100]))
+        self.assertTrue(self.app.send("M106 P7 S0")); time.sleep(0.4); self.assertEqual(self.fan(), (0, [0, 100]))  # P > 1: firmware ignores
+        self.assertTrue(self.app.send("M106 P-1 S0")); self.settle((0, [0, 100]))  # negative P = fan 0 in this firmware
+        self.assertTrue(self.app.send("M107 P0")); self.settle((0, [0, 0]))
+    def test_upload_rewrites_stored_file_for_the_touchscreen(self):
+        # The stock app sets its Fan switch from the file text ("M106" anywhere = on, "M107" = off, S ignored), so the
+        # stored file gets the same M106 S0 -> M107 rewrite; every other byte is unchanged.
+        body = ["G90", "M82", "M106 S0", "G1 X1 Y1 E0.1 F1800", "M106 S0.0 ; fan off", "m106 s0\r", ";M106 S0", "; M106 S0 in a comment",
+                "M106 P1 S0", "M106 S255", "M106 S128", "M106", "M107", "G1 X2 E0.1", "M106 S0"]
+        txt = "\n".join(body)                                                   # no trailing newline on purpose
+        s, r = self.upload("fan_off.gcode", txt, start=False); self.assertEqual(s, 201, r)
+        got = open(os.path.join(self.up, "fan_off.gcode"), newline="").read()
+        want_body = ["G90", "M82", "M107", "G1 X1 Y1 E0.1 F1800", "M107", "M107\r", ";M106 S0", "; M106 S0 in a comment",
+                     "M106 P1 S0", "M106 S255", "M106 S128", "M106", "M107", "G1 X2 E0.1", "M107"]
+        self.assertTrue(got.endswith("\n".join(want_body)), got[-300:])         # header added in front, body rewritten
+        self.assertEqual(got.count("M106 S0"), 2)                               # only the two comment lines keep S0
+        with open(self.log) as f: self.assertIn('rewrote 4 "M106 S0" line(s) to M107', f.read())
+        # a file with nothing to rewrite is stored byte for byte (modulo the header the bridge always adds)
+        plain = gcode(20, ["M106 S255", "M107"])
+        s, r = self.upload("plain.gcode", plain, start=False); self.assertEqual(s, 201, r)
+        p = open(os.path.join(self.up, "plain.gcode")).read()
+        self.assertTrue(p.endswith(plain.split("G90\n", 1)[1]) or plain.split("M82\n", 1)[1] in p)
+        # a file that already carries the header (uploaded twice) is rewritten once and stays stable
+        s, r = self.upload("fan_off.gcode", got, start=False); self.assertEqual(s, 201, r)
+        self.assertEqual(open(os.path.join(self.up, "fan_off.gcode"), newline="").read(), got)
+        self.assertFalse([n for n in os.listdir(self.up) if n.endswith(".fan") or n.endswith(".part")])
+    def test_uploaded_job_streams_m107_and_app_fan_text(self):
+        s, _ = self.upload("fan1.gcode", gcode(5, ["M106 S0", "G1 X1 F1200", "M106 S255", "M106 S0"])); self.assertEqual(s, 201)
+        self.wait_state(lambda j: j["state"] in ("Operational", "Cancelled") and j["progress"]["completion"] >= 100, 60)
+        fans = [b for _, b in self.numbered() if b.startswith("M10")]
+        self.assertEqual(fans, ["M107", "M106 S255", "M107"])
+        self.assertEqual(self.fan(), (0, [0, 0]))
+
+    def test_job_stream_rewrites_with_valid_checksums(self):
+        extra = ["M106 S0", "G1 X1 F1200", "M106 S0.0 ; fan off", "M106 P1 S0", "M106 S255", "M106 S0"]
+        s, _ = self.upload("fan0.gcode", gcode(5, extra)); self.assertEqual(s, 201)
+        self.wait_state(lambda j: j["state"] in ("Operational", "Cancelled") and j["progress"]["completion"] >= 100, 60)
+        fans = [b for _, b in self.numbered() if b.startswith("M10")]
+        self.assertEqual(fans, ["M107", "M107", "M106 P1 S0", "M106 S255", "M107"])
+        self.assertFalse(any("checksum" in l or "Resend" in l for l in self.sim.emitted))
+        self.assertEqual(self.fan(), (0, [0, 0]))
+
+class T41_ConsoleAllowlist023(Base):
+    """0.1.23: M900 K0..1 from the console; the extruder feed-test words that are (and are not) allowed."""
+    def wait_n(self, n, timeout=5):
+        end = time.time() + timeout
+        while time.time() < end and len(self.sim.cmds()) < n: time.sleep(0.05)
+        time.sleep(0.2); return self.sim.cmds()
+    def test_m900_k_range(self):
+        good = ["M900 K0", "M900 K0.86", "M900 K1", "M900 K1.0", "M900 K.5", "m900 k0"]
+        for c in good:
+            s, r = self.http("POST", "/api/printer/command", {"command": c}); self.assertEqual(s, 204, (c, r))
+        for c in ("M900", "M900 K", "M900 K1.01", "M900 K-0.1", "M900 K2", "M900 KX", "M900 K0 L1", "M900 S0", "M900 T0 K0", "M900 K0.5X"):
+            s, r = self.http("POST", "/api/printer/command", {"command": c}); self.assertEqual(s, 400, (c, r))
+        self.assertEqual([c for c in self.wait_n(len(good)) if c.startswith("M900")],
+                         ["M900 K0", "M900 K0.86", "M900 K1", "M900 K1.0", "M900 K.5", "M900 K0"])
+    def test_feed_test_words(self):
+        for c in ("M83", "M104 S215", "G1 E100 F100", "G1 E-5 F1800", "M82", "M104 S0"):
+            s, r = self.http("POST", "/api/printer/command", {"command": c}); self.assertEqual(s, 204, (c, r))
+        for c in ("M109 S215", "M109 S260", "G1 E151 F100", "G1 E100 F7000", "G92 E0"):
+            s, r = self.http("POST", "/api/printer/command", {"command": c}); self.assertEqual(s, 400, (c, r))
+        self.assertEqual(self.wait_n(6), ["M83", "M104 S215", "G1 E100 F100", "G1 E-5 F1800", "M82", "M104 S0"])
+
+class T42_SaveCommands024(Base):
+    """0.1.24: console "M92 E<steps>" (E only, 500..2000) and a bare "M500", idle only (409 during any job, pause or calibration)."""
+    ok_delay = 0.01
+    def post(self, c): return self.http("POST", "/api/printer/command", {"command": c})
+    def wait_n(self, n, timeout=5):
+        end = time.time() + timeout
+        while time.time() < end and len(self.sim.cmds()) < n: time.sleep(0.05)
+        time.sleep(0.2); return self.sim.cmds()
+    def test_allow_and_deny_when_idle(self):
+        good = ["M92 E1150", "M92 E1150.5", "M92 E500", "M92 E2000", "m92  e1100 ; steps", "M92 E1000.", "M500", "m500"]
+        for c in good:
+            s, r = self.post(c); self.assertEqual(s, 204, (c, r))
+        bad = ["M92", "M92 E", "M92 E499.9", "M92 E2000.1", "M92 E0", "M92 E-1150", "M92 E+1150", "M92 E1E3", "M92 E0X5DC", "M92 E1 150",
+               "M92 X80", "M92 Y80", "M92 Z400", "M92 E1150 X80", "M92 X80 E1150", "M92 E1150 Z1", "M92 T0 E1150", "M92 E1150 E1150", "M92 EE1150",
+               "M92 S1", "M500 S1", "M500 P1", "M500 X", "M501", "M502", "M501 S1", "M500500", "M5000"]
+        for c in bad:
+            s, r = self.post(c); self.assertEqual(s, 400, (c, r))
+        self.assertEqual(self.wait_n(len(good)), ["M92 E1150", "M92 E1150.5", "M92 E500", "M92 E2000", "M92 E1100", "M92 E1000.", "M500", "M500"])
+        s, r = self.http("POST", "/api/printer/command", {"commands": ["M92 E1150", "M92 X80"]}); self.assertEqual(s, 400, r)   # whole batch refused
+        time.sleep(0.5); self.assertEqual(len(self.sim.cmds()), len(good))
+    def test_refused_during_bridge_job_and_paused(self):
+        s, r = self.upload("long.gcode", gcode(4000)); self.assertEqual(s, 201, r)
+        self.wait_state(lambda j: j["state"] == "Printing" and j["progress"]["filepos"] > 20)
+        for c in ("M92 E1150", "M500"):
+            s, r = self.post(c); self.assertEqual(s, 409, (c, r)); self.assertIn("refused while a job runs", r["error"])
+        self.assertEqual(self.http("POST", "/api/job", {"command": "pause", "action": "pause"})[0], 200)
+        self.wait_state(lambda j: j["state"] == "Paused")
+        for c in ("M92 E1150", "M500"):
+            s, r = self.post(c); self.assertEqual(s, 409, (c, r))
+        for c in ("M92 X80", "M502"):
+            s, r = self.post(c); self.assertEqual(s, 400, (c, r))
+        self.http("POST", "/api/job", {"command": "cancel"})
+        self.wait_state(lambda j: j["ivi"]["job_state"] == "Cancelled", 20)
+        time.sleep(1.0)
+        sent = self.sim.cmds()
+        self.assertNotIn("M500", sent); self.assertFalse(any(c.startswith("M92") for c in sent))
+        end = time.time() + 15; r = None
+        while time.time() < end:                                        # after the job ends the same commands are accepted again
+            s, r = self.post("M500")
+            if s == 204: break
+            time.sleep(0.5)
+        self.assertEqual(s, 204, r)
+        s, r = self.post("M92 E1150"); self.assertEqual(s, 204, r)
+        self.assertEqual(self.wait_n(len(sent) + 2)[-2:], ["M500", "M92 E1150"])
+    def test_refused_during_touchscreen_job(self):
+        self.assertTrue(self.app.send("M2411 S2", wait=False)); time.sleep(0.4)
+        self.assertTrue(self.app.send("M83")); self.assertTrue(self.app.send("G1 X1 Y1 E0.05 F1800"))
+        s, p = self.http("GET", "/api/printer"); self.assertTrue(p["ivi"]["print"]["active"])
+        for c in ("M92 E1150", "M500"):
+            s, r = self.post(c); self.assertEqual(s, 409, (c, r))
+        for c in ("M92 X80", "M502"):
+            s, r = self.post(c); self.assertEqual(s, 400, (c, r))
+        time.sleep(0.5); sent = self.sim.cmds()
+        self.assertNotIn("M500", sent); self.assertFalse(any(c.startswith("M92") for c in sent))
+    def test_page_has_m500_confirm(self):
+        s, body = self.http("GET", "/", key=None); t = body.decode()
+        for needle in ("id=m500dlg", "Save settings to the printer?", "function m500Ask(", "function m500Go(", "M503 first", "id=m500ok"):
+            self.assertIn(needle, t)
+
+class T43_PartFanAtJobStart(Base):
+    """0.1.25: the Fan toggle follows the PART fan (P0); an unknown part fan is assumed off when a touchscreen job starts."""
+    def get(self):
+        with urllib.request.urlopen("http://127.0.0.1:%d/api/fan" % self.port, timeout=5) as r: return json.loads(r.read())
+    def settle(self, want, timeout=5):
+        end = time.time() + timeout
+        while time.time() < end:
+            if self.get() == want: return
+            time.sleep(0.1)
+        self.assertEqual(self.get(), want)
+    def test_unknown_part_fan_is_off_at_touchscreen_job_start(self):
+        self.assertEqual(self.get(), {"on": None, "fan": None, "fans": [None, None]})
+        self.assertTrue(self.app.send("M2411 S2", wait=False)); time.sleep(0.4)
+        self.assertEqual(self.get(), {"on": False, "fan": 0, "fans": [0, None]})   # P1 (heatsink, firmware auto rule) stays unknown
+        _, p = self.http("GET", "/api/printer"); self.assertEqual((p["ivi"]["fan"], p["ivi"]["fans"]), (0, [0, None]))
+        self.assertIn("part fan unknown at job start, assumed off", open(self.log).read())
+        self.assertTrue(self.app.send("M83")); self.assertTrue(self.app.send("M106 S255"))     # the file's own fan line wins
+        self.settle({"on": True, "fan": 100, "fans": [100, 100]})
+        self.assertTrue(self.app.send("M106 S0")); self.settle({"on": False, "fan": 0, "fans": [0, 0]})
+    def test_known_part_fan_is_kept_at_job_start(self):
+        self.http("POST", "/api/printer/command", {"command": "M106 P0 S255"})
+        self.settle({"on": True, "fan": 100, "fans": [100, None]})
+        self.assertTrue(self.app.send("M2411 S2", wait=False)); time.sleep(0.4)
+        self.assertEqual(self.get(), {"on": True, "fan": 100, "fans": [100, None]})
+        self.assertNotIn("assumed off", open(self.log).read())
+    def test_heatsink_only_command_does_not_set_part_fan(self):
+        self.http("POST", "/api/printer/command", {"command": "M106 P1 S255"})
+        self.settle({"on": None, "fan": None, "fans": [None, 100]})
+        self.assertTrue(self.app.send("M2411 S2", wait=False)); time.sleep(0.4)
+        self.assertEqual(self.get(), {"on": False, "fan": 0, "fans": [0, 100]})
+
+
+class T44_CoolAfterTouchscreenJob(Base):
+    """0.1.26: the touchscreen's Complete button sends nothing, so after a touchscreen job the bridge turns off a heater
+    the slicer's end G-code left on. Never during a job, never if the targets are already 0."""
+    net_stream = False
+    def run_job(self, end_heaters_off):
+        self.sim.report_s = 0.4
+        self.assertTrue(self.app.send("M2411 S2", wait=False)); time.sleep(0.4)
+        for c in ["M104 S215", "M140 S60", "G1 X1 Y1 E0.05 F1800"] + (["M104 S0", "M140 S0"] if end_heaters_off else []):
+            self.assertTrue(self.app.send(c), c)
+        n_before = len(self.sim.cmds())
+        self.assertTrue(self.app.send("M2411 S3", wait=False)); self.app.send("M2411 S3", wait=False)   # the stock app sends it twice at EOF
+        return n_before
+    def after(self, n):
+        return self.sim.cmds()[n:]
+    def wait_for(self, pred, timeout):
+        end = time.time() + timeout
+        while time.time() < end:
+            if pred(): return True
+            time.sleep(0.1)
+        return False
+    def test_heaters_left_on_are_turned_off_after_job_end(self):
+        n = self.run_job(False)
+        self.assertTrue(self.wait_for(lambda: "M140 S0" in self.after(n), 20), self.after(n))
+        a = self.after(n)
+        self.assertEqual(a.count("M104 S0"), 1, a); self.assertEqual(a.count("M140 S0"), 1, a)
+        self.assertNotIn("M2411 S4", a); self.assertNotIn("M108", a)
+        self.assertEqual(self.sim.tt, 0.0); self.assertEqual(self.sim.bt, 0.0)
+        log = open(self.log).read(); self.assertIn("job end: nozzle target 215 still set", log); self.assertIn("job end: bed target 60 still set", log)
+    def test_nothing_sent_when_end_gcode_already_turned_them_off(self):
+        n = self.run_job(True)
+        time.sleep(9)
+        a = self.after(n)
+        self.assertFalse(any(c.startswith("M104") or c.startswith("M140") for c in a), a)
+    def test_a_new_job_cancels_it(self):
+        n = self.run_job(False)
+        time.sleep(1.5)                                    # job end is detected 3 s after the last app line
+        self.assertTrue(self.wait_for(lambda: "touchscreen job ended" in open(self.log).read(), 8))
+        self.assertTrue(self.app.send("M2411 S2", wait=False)); time.sleep(8)
+        a = self.after(n)
+        self.assertNotIn("M104 S0", a); self.assertNotIn("M140 S0", a)
+
+class T45_SingleS3_Cool(T44_CoolAfterTouchscreenJob):
+    """The patched app (tools/app_patches) sends one M2411 S3 at the end of a job; the bridge behaves the same."""
+    def run_job(self, end_heaters_off):
+        self.sim.report_s = 0.4
+        self.assertTrue(self.app.send("M2411 S2", wait=False)); time.sleep(0.4)
+        for c in ["M104 S215", "M140 S60", "G1 X1 Y1 E0.05 F1800"] + (["M104 S0", "M140 S0"] if end_heaters_off else []):
+            self.assertTrue(self.app.send(c), c)
+        n_before = len(self.sim.cmds())
+        self.assertTrue(self.app.send("M2411 S3", wait=False))
+        return n_before
+
+
+class T44b_CoolAfterJobDisabled(T44_CoolAfterTouchscreenJob):
+    extra_env = {"IVIB_COOL_AFTER_JOB": "0"}
+    def test_heaters_left_on_are_turned_off_after_job_end(self):
+        n = self.run_job(False); time.sleep(10)
+        a = self.after(n); self.assertNotIn("M104 S0", a); self.assertNotIn("M140 S0", a)
+    def test_nothing_sent_when_end_gcode_already_turned_them_off(self): pass
+    def test_a_new_job_cancels_it(self): pass
 
 
 if __name__ == "__main__":

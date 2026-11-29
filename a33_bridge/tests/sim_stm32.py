@@ -42,6 +42,13 @@ class FakeSTM32:
         self.probe_present = True
         self.g33_result = "ok"
         self.g29_result = "ok"
+        # 0.1.22 M48 (Marlin-style output, format taken from the stock firmware's strings/disassembly)
+        self.m48_mode = "ok"          # ok | unhomed | oob | fail (probe error after 2 samples) | hang (never answers)
+        self.m48_spread = 0.012       # mm; range of the generated samples
+        self.m48_delay = 0.05         # seconds per sample
+        self.m48_base = 0.150
+        self.m48_calls = []           # (cmd, bed temp, bed target, nozzle temp)
+        self.homed = False
         self.H, self.R, self.L, self.S = 233.22, 160.31, 357.50, 200.00
         self.ang = [0.11, -0.07, -0.04]
         self.endst = [-0.03, -0.13, 0.00]
@@ -165,8 +172,11 @@ class FakeSTM32:
             else: self.out("SC trigger finish", "trigger finish: ok", "Finish stop", *nook_ok)
         elif c.startswith("M104 S"): self.tt = float(c[6:]); self.out("ok")
         elif c.startswith("M140 S"): self.bt = float(c[6:]); self.out("ok")
+        elif c.startswith("M48"):
+            self._m48(c)
         elif c.startswith("M109") or c.startswith("G28"):
             if c.startswith("G28"):
+                self.homed = True
                 self.x, self.y, self.z = 0.0, 0.0, 237.65
                 self.abs_mode = True
             self.out("echo:busy: processing"); time.sleep(0.3); self.out("echo:busy: processing", "ok")
@@ -240,6 +250,33 @@ class FakeSTM32:
             self.out(*lines)
         else: self.out("ok")
         self._noise()
+
+    def _m48(self, c):
+        m = re.search(r"\bP(\d+)", c); n = int(m.group(1)) if m else 10
+        px = self._axis(c, "X", self.x); py = self._axis(c, "Y", self.y)
+        self.m48_calls.append((c, self.b, self.bt, self.t))
+        if self.m48_mode == "hang":
+            return
+        if not self.homed or self.m48_mode == "unhomed":
+            self.out("echo:Home XYZ First", "ok"); return
+        if self.m48_mode == "oob" or px * px + py * py > 105.0 ** 2:
+            self.out("? (X,Y) out of bounds.", "ok"); return
+        pat = [0.0, 0.5, -0.5, 0.2, -0.2, 0.1, -0.1, 0.3, -0.3, 0.0]
+        zs = [round(self.m48_base + self.m48_spread * pat[i % 10], 3) for i in range(n)]
+        t = 0.0
+        self.out("M48 Z-Probe Repeatability Test", "Positioning the probe...")
+        for i, z in enumerate(zs):
+            t += self.m48_delay
+            if self.m48_mode == "fail" and i == 2:
+                self.later(t, lambda: self.out("Probing Failed", "ok")); return
+            self.later(t, "%d of %d: z: %.3f" % (i + 1, n, z))
+        mean = sum(zs) / n
+        sd = (sum((z - mean) ** 2 for z in zs) / n) ** 0.5
+        t += self.m48_delay
+        def fin():
+            head = [] if self.m48_mode == "nomean" else ["Mean: %.6f Min: %.3f Max: %.3f Range: %.3f" % (mean, min(zs), max(zs), max(zs) - min(zs))]
+            self.out(*head, "Standard Deviation: %.6f" % sd, "Finished!", "X:%.2f Y:%.2f Z:%.2f E:0.00 Count A:0 B:0 C:0" % (px, py, 10.0), "ok")
+        self.later(t, fin)
 
     def _noise(self):
         if self.noise: self.out("CMD buffer: 6")

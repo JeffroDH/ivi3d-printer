@@ -66,6 +66,7 @@ h3{margin:.2em 0 .8em;color:var(--t);font-weight:600}
 .note{font-size:12px;color:#789;padding:0 1em 1em}
 .dlg{position:fixed;inset:0;background:rgba(20,40,80,.35);align-items:center;justify-content:center;z-index:9}
 .box{background:#fff;border-radius:12px;width:min(560px,92vw);box-shadow:0 10px 40px rgba(0,0,40,.3)}
+#m500dlg .box{border-top:5px solid #e8b84a}#m500dlg h3{color:#5a3d00}#m500dlg .btn{background:#c25a00}
 .fgrid2{display:grid;grid-template-columns:repeat(3,1fr);gap:.6em}.fbtn{background:var(--lb);color:var(--t);border-radius:10px;padding:.8em;display:flex;flex-direction:column;align-items:center;font-size:17px}
 .fbtn span{font-size:14px;color:#456}.fbtn:hover{background:var(--sel)}
 .hs{text-align:center;font-size:22px;color:var(--t);margin-bottom:.8em}.hs.done{color:#1a8a3a}.hs.error{color:#c22}
@@ -154,6 +155,29 @@ body.calview #fk{display:inline-block;margin:.2em 0 .6em}
   body.calview #p_cal{border:0;border-radius:0;padding:0}
 }
 .hint{font-size:12px;color:#567;margin:.15em 0 .7em;max-width:38em;line-height:1.35}
+/* 0.1.22 probe repeatability card */
+.calrep{margin-top:1em}
+.repset{display:flex;flex-wrap:wrap;gap:.6em 1.2em;align-items:flex-end;margin:.4em 0 .5em}
+.repset label{display:flex;flex-direction:column;font-size:13px;color:#345;gap:.2em}
+.repset input[type=number],.repset select{font:inherit;padding:.3em .4em;border:1px solid #c5d3ea;border-radius:6px;background:#fff}
+.repset input[type=number]{width:5.2em}
+.repset .rb{flex-direction:row;align-items:center;gap:.4em}
+.repset .rb input{width:18px;height:18px;margin:0}
+.repres{display:none;margin-top:.9em;border-top:1px solid #d3e0f3;padding-top:.7em}
+.repv{border-radius:10px;padding:.7em 1em;font-size:15px;line-height:1.4;margin:.5em 0;border:1px solid}
+.repv.good{background:#eef6e8;border-color:#b5d4a8;color:#1d3d16}
+.repv.fair{background:#fff6dc;border-color:#ecd38a;color:#5c4400}
+.repv.poor{background:#fde8e8;border-color:#e8a0a0;color:#7a1010}
+.repv.live{background:#eef3fb;border-color:#c5d3ea;color:#234}
+.repstat{display:grid;grid-template-columns:repeat(auto-fit,minmax(7.5em,1fr));gap:.5em;margin:.5em 0}
+.repstat div{border:1px solid #d3e0f3;border-radius:8px;padding:.45em .6em;font-size:12px;color:#567}
+.repstat b{display:block;font-size:18px;color:var(--t);font-variant-numeric:tabular-nums}
+.repcols{display:flex;flex-wrap:wrap;gap:1em 2em;align-items:flex-start}
+.repplot{width:min(520px,100%);height:auto;display:block;background:#fbfdff;border:1px solid #d3e0f3;border-radius:8px}
+.reptab{border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.reptab td,.reptab th{padding:.2em .7em;text-align:right;border-bottom:1px solid #e3ebf7}
+.reptab th{color:#567;font-weight:600}.reptab td:first-child,.reptab th:first-child{text-align:left}
+.reptab .good{color:#2c6a1c}.reptab .fair{color:#8a6100}.reptab .poor{color:#a31818}
 .chk{display:flex;gap:.5em;align-items:flex-start;margin:.85em 0 .2em;font-size:14px;color:#123}
 .chk input{margin-top:.15em}
 
@@ -308,7 +332,7 @@ body.printing #p_status.on,body.printing #p_adj.on{display:block}
     <button id=cbtn class=btn style="min-width:5em" onclick="csend()">Send</button>
   </div>
   <div class=creason id=creason role=status aria-live=polite><span id=creasont></span><button type=button class=lite id=creasonb style="display:none" onclick="tab('cal')">Open Calibration</button></div>
-  <div class=lbl id=cnote style="margin-top:.3em">Only commands on the bridge's safety list are sent. During a print only temperature, fan, speed, flow, Z-offset (M290) and status commands are allowed.</div>
+  <div class=lbl id=cnote style="margin-top:.3em">Only commands on the bridge's safety list are sent. M92 E (E-steps) and M500 (save to the printer, asks first) are accepted only when no job is running. During a print only temperature, fan, speed, flow, Z-offset (M290) and status commands are allowed.</div>
 </div>
 
 <div class=panel id=p_cam>
@@ -396,10 +420,11 @@ body.printing #p_status.on,body.printing #p_adj.on{display:block}
 </div>
 <div class=panel id=p_cal>
   <h3>Calibration</h3>
-  <p class=hint>XYZ (G33) takes about 15 minutes and clears the bed mesh, so it always continues into auto-level (G29). Keep the probe on between those two. The paper test is done with the probe off. Settings are saved (M500) only after a successful “Calibration OK” or a complete leveling grid, or when you save the paper test. Cancel stops without saving.</p>
+  <p class=hint>XYZ (G33) takes about 15 minutes and clears the bed mesh, so it always continues into auto-level (G29). Keep the probe on between those two. The paper test is done with the probe off. Settings are saved (M500) only after a successful “Calibration OK” or a complete leveling grid, or when you save the paper test. Cancel stops without saving. The probe repeatability test (below the three cards) saves nothing.</p>
   <div class=calacts>
     <button type=button class="btn calgo" onclick="calStart('all')">Run all</button>
     <button type=button class="lite calgo" onclick="calCancel()">Stop without saving</button>
+    <button type=button class=lite onclick="document.getElementById('calrepcard').scrollIntoView({behavior:'smooth'})">Probe repeatability ↓</button>
   </div>
   <div class=calprog id=calprog style="display:none">
     <div class=hs id=calhs>Starting…</div>
@@ -458,6 +483,26 @@ body.printing #p_status.on,body.printing #p_adj.on{display:block}
       </div>
     </div>
   </div>
+  <div class="calcard calrep" id=calrepcard>
+    <h4>Probe repeatability (M48)</h4>
+    <p class=hint>Probes one spot several times and reports how much the readings scatter. This tests the probe itself, not the bed: a scatter of 0.05 mm or more means mesh differences of that size cannot be trusted. Same steps as heated leveling: the nozzle must be at 40 °C or below, you attach the probe, the test runs, then you remove it. The bed can be heated first. Nothing is saved to the printer (no M500). Stop waits for the probing in progress to finish.</p>
+    <div class=repset>
+      <label>Samples<input type=number id=calrn class=calgo min=4 max=20 step=1 value=10 aria-label="Number of probe samples, 4 to 20"></label>
+      <label>Where<select id=calrpt class=calgo onchange="repLoc()" aria-label="Test point">
+        <option value="0,0" selected>Center (0, 0)</option>
+        <option value="-60,0">Left, 60 mm out (−60, 0)</option>
+        <option value="60,0">Right, 60 mm out (60, 0)</option>
+        <option value="0,-60">Front, 60 mm out (0, −60)</option>
+        <option value="0,60">Back, 60 mm out (0, 60)</option>
+        <option value="custom">Custom point…</option></select></label>
+      <label id=calrxyw style="display:none">X / Y mm<span><input type=number id=calrx class=calgo min=-80 max=80 step=1 value=0 aria-label="X in mm"> <input type=number id=calry class=calgo min=-80 max=80 step=1 value=0 aria-label="Y in mm"></span></label>
+      <label class=rb><input type=checkbox id=calrhot class=calgo onchange="document.getElementById('calrbedt').disabled=!this.checked"> Heat the bed first</label>
+      <label class=rb><select id=calrbedt class=calgo disabled aria-label="Bed temperature for the test"><option>40<option>45<option>50<option>55<option selected>60<option>65<option>70<option>75<option>80</select> °C</label>
+      <button type=button class="btn calgo" id=calrbtn onclick="calStart('repeat')">Run repeatability test</button>
+    </div>
+    <p class=hint id=calrhint>The point must be within 80 mm of the centre. X− is the left side of the bed and Y− the front, as on the mesh map above.</p>
+    <div class=repres id=calrres></div>
+  </div>
 </div>
 </div>
 
@@ -485,6 +530,17 @@ body.printing #p_status.on,body.printing #p_adj.on{display:block}
 </div>
 <p class=note id=msg></p>
 <p style="padding:0 1em 1em"><a id=fk href="#" onclick="forgetK();return false">Forget key</a></p>
+</div>
+
+<div class=dlg id=m500dlg style="display:none" role=alertdialog aria-modal=true aria-labelledby=m500t aria-describedby=m500d>
+  <div class=box style="padding:1.1em 1.2em">
+    <h3 id=m500t style="margin-top:0">Save settings to the printer?</h3>
+    <div id=m500d>
+      <p style="margin:.2em 0 .6em"><b>M500 saves ALL current settings permanently to the board</b>: the bed mesh, Z offset (M665 height), E-steps, linear advance K, acceleration and everything else that M503 shows. They stay after a power-cycle and replace what is stored now.</p>
+      <p class=lbl style="margin:.2em 0">Check <b>M503 first</b> and make sure every value is what you want. This cannot be undone from here.</p>
+    </div>
+    <div class=compact style="border:0;justify-content:flex-end"><button id=m500no type=button onclick="m500Go(false)">Cancel</button><button id=m500ok type=button class=btn style="min-width:0" onclick="m500Go(true)">Save to printer (M500)</button></div>
+  </div>
 </div>
 
 <div class=dlg id=dlg style="display:none">
@@ -644,7 +700,7 @@ function renderPrint(p,j){
   spc.textContent=c==null?'–':(+c).toFixed(c>=10?0:1)+'%'; sst.textContent=pr.paused?'Paused':st;
   sfile.textContent=pr.file||(j.job&&j.job.file&&j.job.file.name)||'(started on the touchscreen)';
   const src=pr.source||(iv.touchscreen_job?'touchscreen':'network');
-  ssrc.textContent=src==='touchscreen'?'touchscreen job':src==='network'?'bridge job':'printer job';
+  ssrc.textContent=src==='touchscreen'?'touchscreen job':(src==='network'||src==='bridge')?'bridge job':'printer job';
   sela.textContent=hms(pg.printTime); slt.textContent=hms(pg.printTimeLeft);
   sly.textContent=pr.layer!=null?(pr.layer+(pr.z!=null?' · Z '+(+pr.z).toFixed(2)+' mm':'')):'–';
   snza.textContent=tc(t.tool0&&t.tool0.actual); snzt.textContent=tc(t.tool0&&t.tool0.target);
@@ -657,8 +713,8 @@ function renderPrint(p,j){
   const fp=iv.fan; afnv.textContent=fp==null?'–':(fp>0?fp+'%':'Off');
   selVal('afan',fp==null?null:fp<=0?0:fp>=99?100:fp>=45&&fp<=55?50:null);
   PRSRC=src;
-  /* touchscreen jobs: the stock Fan switch is on/off only, so 50% is not offered */
-  afan50.style.display=src==='touchscreen'?'none':'';
+  /* app-driven jobs (touchscreen start or bridge assist): the stock Fan switch is on/off only */
+  afan50.style.display=(src==='touchscreen'||src==='bridge')?'none':'';
 }
 function fans(){fanOn=!fanOn; fanClick=Date.now(); fan.classList.toggle('on',fanOn); g([fanOn?'M106 S255':'M107'])}
 
@@ -831,7 +887,7 @@ async function conPoll(){
 /* 0.1.19: say why the console is off or limited instead of silently disabling Send.
    Calibration and a down link block every console command (the bridge answers 409), so Send is disabled;
    during a print Send stays on and the bridge filters to the commands allowed then. */
-function conReason(link,calBusy,cal,ts,printing){
+function conReason(link,calBusy,cal,ts,printing,src){
   var t='', off=false, calb=false;
   if(!link){ t='Console unavailable: the printer link is down.'; off=true; }
   else if(calBusy){
@@ -839,6 +895,7 @@ function conReason(link,calBusy,cal,ts,printing){
     t='Console paused while calibration runs'+((cal&&cal.prompt)?' and is waiting for you: ':': ')+st+'. Finish or cancel it on the Calibration tab.';
     off=true; calb=true;
   }
+  else if(src==='bridge') t='Bridge job running: only temperature, fan, speed, flow and Z-offset changes are accepted (sent through the touchscreen).';
   else if(ts) t='Touchscreen job running: only temperature, fan, speed, flow and Z-offset changes are accepted (sent through the touchscreen).';
   else if(printing) t='Print running: only temperature, fan, speed, flow, Z-offset (M290) and status commands (M105, M114) are accepted.';
   var r=document.getElementById('creason'); if(!r) return;
@@ -847,9 +904,22 @@ function conReason(link,calBusy,cal,ts,printing){
   document.getElementById('creasonb').style.display=calb?'inline-block':'none';
   var cb=document.getElementById('cbtn'); if(cb){ cb.disabled=off; cb.title=off?t:''; }
 }
-async function csend(){
+/* 0.1.24: M500 writes everything to the board, so the console asks first and sends only on confirm */
+var m500Last=null;
+function m500Ask(c){
+  m500Last=document.activeElement; document.getElementById('m500dlg').style.display='flex';
+  document.getElementById('m500no').focus();
+}
+function m500Go(yes){
+  document.getElementById('m500dlg').style.display='none';
+  if(m500Last&&m500Last.focus)m500Last.focus();
+  if(yes)csend(true); else say('M500 cancelled: nothing was sent');
+}
+document.addEventListener('keydown',function(e){var d=document.getElementById('m500dlg'); if(e.key==='Escape'&&d&&d.style.display!=='none')m500Go(false)});
+async function csend(confirmed){
   if(document.getElementById('cbtn').disabled){ const x=document.createElement('div');x.className='ce';x.textContent='! '+(document.getElementById('creasont').textContent||'console is unavailable');con.appendChild(x);con.scrollTop=con.scrollHeight;return; }
   const c=cin.value.trim(); if(!c)return;
+  if(confirmed!==true&&/^m500\s*(;.*)?$/i.test(c)){ m500Ask(c); return }
   /* no client-side filter: the bridge's check_command is the one allow-list (M503 included). g() returns false on refusal */
   try{
     const r=await fetch('/api/printer/command',{method:'POST',headers:H(),body:JSON.stringify({commands:[c]})});
@@ -969,15 +1039,93 @@ function renderCal(cal){
     else b.disabled=busy;
   });
   var hot=document.getElementById('calhot'), hh=document.getElementById('calhothint');
-  if(hot&&busy&&CAL.bed_target){ hot.checked=true; var bt=document.getElementById('calbedt'); if(bt) bt.value=String(CAL.bed_target); }
+  if(hot&&busy&&CAL.bed_target&&CAL.run!=='repeat'){ hot.checked=true; var bt=document.getElementById('calbedt'); if(bt) bt.value=String(CAL.bed_target); }
   if(hh&&hot) hh.style.display=hot.checked?'block':'none';
+  renderRep(CAL);
   var jogging=phase==='paper_jog';
   document.querySelectorAll('.caljog').forEach(function(b){ b.disabled=!jogging; });
+}
+/* ---- 0.1.22 probe repeatability card ---- */
+function repLoc(){
+  var sel=document.getElementById('calrpt'), w=document.getElementById('calrxyw');
+  if(!sel) return;
+  if(w) w.style.display=sel.value==='custom'?'':'none';
+  if(sel.value!=='custom'){ var p=sel.value.split(','); document.getElementById('calrx').value=p[0]; document.getElementById('calry').value=p[1]; }
+}
+function repName(x,y){
+  var o=document.getElementById('calrpt');
+  if(o) for(var i=0;i<o.options.length;i++){ if(o.options[i].value===(x+','+y)) return o.options[i].text.replace(/ \(.*$/,'').replace(/, 60 mm out/,' 60'); }
+  return 'X'+x+' Y'+y;
+}
+var REP_TXT={
+  good:function(r,l){return 'Good. Over '+r.got+' samples the probe repeated within '+r.range.toFixed(3)+' mm (the good limit is '+l.good.toFixed(2)+' mm). Probe noise is unlikely to explain first-layer differences; look at the bed, the probe mounting, or the mesh itself.'},
+  fair:function(r,l){return 'Fair. The readings scattered by '+r.range.toFixed(3)+' mm ('+l.good.toFixed(2)+'–'+l.fair.toFixed(2)+' mm). That is about the size of a first-layer squish difference, so mesh differences up to this size may just be probe noise. Repeat at another point or with the bed hot before trusting small corrections.'},
+  poor:function(r,l){return 'Poor. The readings scattered by '+r.range.toFixed(3)+' mm (over '+l.fair.toFixed(2)+' mm). The probe is the problem: check that the clip is seated firmly, the nozzle tip and bed surface are clean, and the cable is not pulling. Mesh values smaller than this scatter are not trustworthy.'}
+};
+function repPlot(r,l){
+  /* dot plot: x = sample number, y = z. Fixed scale (mean +-0.06 mm, widened if needed) so good and poor runs look different;
+     the green/amber bands are windows of the good / fair widths centred on the mean. */
+  var W=520,Hh=150,L=44,R=10,T=8,B=22, n=r.n, s=r.samples, i;
+  var m=r.mean!=null?r.mean:s.reduce(function(a,b){return a+b},0)/s.length;
+  var half=0.06; s.forEach(function(v){ half=Math.max(half,Math.abs(v-m)*1.15) });
+  function X(k){return L+(W-L-R)*(n>1?k/(n-1):.5)}
+  function Y(v){return T+(Hh-T-B)*(1-(v-m+half)/(2*half))}
+  var o='<svg class=repplot viewBox="0 0 '+W+' '+Hh+'" role=img aria-label="Probe samples">';
+  o+='<rect x='+L+' y='+Y(m+l.fair/2)+' width='+(W-L-R)+' height='+(Y(m-l.fair/2)-Y(m+l.fair/2))+' fill="#fff0c8"/>';
+  o+='<rect x='+L+' y='+Y(m+l.good/2)+' width='+(W-L-R)+' height='+(Y(m-l.good/2)-Y(m+l.good/2))+' fill="#d6ecc9"/>';
+  o+='<line x1='+L+' x2='+(W-R)+' y1='+Y(m)+' y2='+Y(m)+' stroke="#7a9" stroke-dasharray="4 3"/>';
+  [half,0,-half].forEach(function(d){ o+='<text x=2 y='+(Y(m+d)+4)+' font-size=10 fill="#567">'+(m+d).toFixed(3)+'</text>' });
+  if(s.length>1){ var pts=s.map(function(v,k){return X(k).toFixed(1)+','+Y(v).toFixed(1)}).join(' '); o+='<polyline points="'+pts+'" fill=none stroke="#9ab" />'; }
+  s.forEach(function(v,k){ o+='<circle cx='+X(k).toFixed(1)+' cy='+Y(v).toFixed(1)+' r=4 fill="#193ADD"/>' });
+  for(i=0;i<n;i++) if(n<=12||i%2===0||i===n-1) o+='<text x='+X(i).toFixed(1)+' y='+(Hh-6)+' font-size=10 text-anchor=middle fill="#567">'+(i+1)+'</text>';
+  return o+'</svg>';
+}
+function renderRep(cal){
+  var rbt=document.getElementById('calrbedt'), rhc=document.getElementById('calrhot');
+  if(rbt&&rhc) rbt.disabled=!!(cal&&cal.busy)||!rhc.checked;
+  var box=document.getElementById('calrres'); if(!box) return;
+  var r=(cal&&cal.repeat)||{}, l=r.limits||{good:0.02,fair:0.05};
+  var busy=!!(cal&&cal.busy), run=cal&&cal.run==='repeat';
+  var show=r.has&&(r.got>0||r.done||(cal&&cal.phase==='fail'&&run));
+  var hist=r.history||[];
+  if(!show&&!hist.length){ box.style.display='none'; box.innerHTML=''; return; }
+  var h='';
+  if(busy&&run){   /* mirror the running request in the controls */
+    var sel=document.getElementById('calrn'); if(sel&&r.n) sel.value=r.n;
+    var rh=document.getElementById('calrhot'); if(rh){ rh.checked=!!r.bed; if(r.bed) document.getElementById('calrbedt').value=String(r.bed); }
+    var xy=r.x+','+r.y, ps=document.getElementById('calrpt');
+    if(ps){ var f=0; for(var i=0;i<ps.options.length;i++) if(ps.options[i].value===xy) f=1; ps.value=f?xy:'custom'; document.getElementById('calrx').value=r.x; document.getElementById('calry').value=r.y; repLoc(); }
+  }
+  if(show){
+    var where=repName(r.x,r.y)+' ('+r.x+', '+r.y+')'+(r.bed?', bed '+r.bed+' °C':'');
+    if(r.done){
+      h+='<div class="repv '+r.verdict+'"><b>'+r.verdict.charAt(0).toUpperCase()+r.verdict.slice(1)+'</b> — '+REP_TXT[r.verdict](r,l).replace(/^[A-Za-z]+\. /,'')+'</div>';
+      h+='<div class=repstat><div>Mean Z<b>'+r.mean.toFixed(4)+'</b>mm</div><div>Std deviation<b>'+r.sigma.toFixed(4)+'</b>mm</div><div>Range (max − min)<b>'+r.range.toFixed(3)+'</b>mm</div><div>Min / max<b>'+r.min.toFixed(3)+' / '+r.max.toFixed(3)+'</b>mm</div></div>';
+    } else if(busy&&run){
+      h+='<div class="repv live">Probing '+where+': '+r.got+' of '+r.n+' samples so far. The summary appears when the last sample is in.</div>';
+    } else {
+      h+='<div class="repv live">Stopped before the summary: '+r.got+' of '+r.n+' samples at '+where+'. Nothing was saved.</div>';
+    }
+    h+='<div class=repcols><div>'+(r.got>0?repPlot(r,l):'')+'<div class=hint style="margin-top:.3em">Dots: each sample (mm). Green band: '+l.good.toFixed(2)+' mm wide, amber band: '+l.fair.toFixed(2)+' mm wide, centred on the mean. '+where+'.</div></div>';
+    h+='<table class=reptab><tr><th>#</th><th>Z (mm)</th></tr>'+r.samples.map(function(v,k){return '<tr><td>'+(k+1)+'</td><td>'+v.toFixed(3)+'</td></tr>'}).join('')+'</table></div>';
+  }
+  if(hist.length){
+    h+='<h4 style="margin:.9em 0 .3em">Recent runs (kept until the bridge restarts)</h4><table class=reptab><tr><th>Point</th><th>N</th><th>Bed</th><th>Mean</th><th>σ</th><th>Range</th><th></th></tr>'+
+      hist.map(function(q){return '<tr><td>'+repName(q.x,q.y)+'</td><td>'+q.n+'</td><td>'+(q.bed?q.bed+' °C':'cold')+'</td><td>'+q.mean.toFixed(4)+'</td><td>'+q.sigma.toFixed(4)+'</td><td>'+q.range.toFixed(3)+'</td><td class='+q.verdict+'>'+q.verdict+'</td></tr>'}).join('')+'</table>';
+  }
+  box.innerHTML=h; box.style.display='block';
 }
 async function calStart(action){
   try{
     var body={action:action}, hot=document.getElementById('calhot'), bt=document.getElementById('calbedt');
     if(action==='level'&&hot&&hot.checked) body.bed=parseInt(bt&&bt.value||'60',10)||60;
+    if(action==='repeat'){
+      var n=parseInt(document.getElementById('calrn').value,10), x=parseFloat(document.getElementById('calrx').value), y=parseFloat(document.getElementById('calry').value);
+      if(!(n>=4&&n<=20)) throw new Error('Samples must be a whole number from 4 to 20');
+      if(isNaN(x)||isNaN(y)||x*x+y*y>80*80) throw new Error('The test point must be within 80 mm of the bed centre');
+      body.n=n; body.x=x; body.y=y;
+      if(document.getElementById('calrhot').checked) body.bed=parseInt(document.getElementById('calrbedt').value,10)||60;
+    }
     const r=await fetch('/api/ivi/cal/start',{method:'POST',headers:H(),body:JSON.stringify(body)});
     const j=await r.json();
     if(!r.ok) throw new Error(j.error||r.status);
@@ -1109,12 +1257,13 @@ async function tick(f){
     for(const[g2,v]of[['nz',T.nz],['bd',T.bd]])document.querySelectorAll('[data-g='+g2+'] button:not(.pm)').forEach(b=>b.classList.toggle('sel',parseInt(b.textContent)==v));
     const q=p.position; px.textContent='X: '+(q?q.x.toFixed(2):'–'); py.textContent='Y: '+(q?q.y.toFixed(2):'–'); pz.textContent='Z: '+(q?q.z.toFixed(2):'–');
     const ivi=p.ivi||{}, link=!!ivi.link, ts=!!ivi.touchscreen_job;
+    const src=(ivi.print&&ivi.print.source)||(ts?'touchscreen':'');
     renderZ(ivi.zoffset);
     const ac=document.getElementById('autostart');
     if(ac && document.activeElement!==ac && ivi.autostart!=null) ac.checked=!!ivi.autostart;
     if(ivi.fan!=null && Date.now()-fanClick>4000){fanOn=ivi.fan>0; fan.classList.toggle('on',fanOn); fan.title='Fan '+ivi.fan+'%'}
-    usb.textContent=link?(ts?'up (touchscreen job)':'up'):'down';
-    ban.style.display=ts?'flex':'none'; banf.textContent=(j.job&&j.job.file&&j.job.file.name)||'';
+    usb.textContent=link?(src==='touchscreen'?'up (touchscreen job)':'up'):'down';
+    ban.style.display=src==='touchscreen'?'flex':'none'; banf.textContent=(j.job&&j.job.file&&j.job.file.name)||'';
     const ji=j.ivi||{};
     const net=ji.source&&String(ji.source).indexOf('network')>=0&&!/^(Operational|Cancelled|Done)/.test(j.state);
     jobp.style.display=(net||(j.state&&j.state!=='Operational'&&j.job&&j.job.file&&j.job.file.name))?'block':'none';
@@ -1138,7 +1287,7 @@ async function tick(f){
       b.disabled=busy&&!keep;
     });
     document.querySelectorAll('#p_adj button').forEach(b=>{b.disabled=!link||calBusy||!printing});
-    conReason(link,calBusy,ivi.cal,ts||(printing&&ivi.print&&ivi.print.source==='touchscreen'),printing);
+    conReason(link,calBusy,ivi.cal,src==='touchscreen'||ts,printing,src);
     if(link && !printing && !calBusy && Date.now()-lastPos>=10000) posPoll();
   }catch(e){stt.textContent='bridge offline'; document.querySelectorAll('.u').forEach(b=>b.disabled=true); conReason(false,false,null,false,false); document.getElementById('creasont').textContent='Console unavailable: the bridge is not answering.'}
 }

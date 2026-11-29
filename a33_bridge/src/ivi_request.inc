@@ -142,6 +142,10 @@ static void req_finish(int ok, const char *result) {
         g_assist_open = 1;
         g_assist_until = now_ms() + 300000;
         if (R.file[0]) snprintf(J.last_name, sizeof J.last_name, "%s", req_basename(R.file));
+    } else if (!strcmp(R.cmd, "start") && !ok) {
+        /* A timeout leaves the window open until expiry, so a late M2411 S2 is still ours.
+           An explicit reject (the app said no) drops it. */
+        if (strncmp(R.result, "timeout", 7)) g_assist_open = 0;
     }
     logi_("request %d ack ok=%d %s", R.id, ok, R.result);
     req_complete_http(ok, R.result);
@@ -174,6 +178,10 @@ static int native_start(const char *path, const char *name, char *err, size_t en
         R.autostart = g_autostart ? 1 : 0;
         if (req_write_file()) { snprintf(err, en, "could not write print_request"); R.st = R_IDLE; return 500; }
         if (name && name[0]) snprintf(J.last_name, sizeof J.last_name, "%s", name);
+        /* 0.1.21: open the assist window when the request is posted, not only when the app
+           acks. Otherwise M2411 S2 can arrive first and the job is labeled a touchscreen start. */
+        g_assist_open = 1;
+        g_assist_until = now_ms() + 300000;
     }
     return rc;
 }

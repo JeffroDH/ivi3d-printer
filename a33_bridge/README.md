@@ -4,7 +4,7 @@
 
 This is not the Mac/PC bridge in [`../bridge/`](../bridge/README.md). That program runs on a computer and streams jobs over USB serial. This daemon runs on the printer, so Orca Slicer can print and monitor over the LAN with no cable and no computer in the middle.
 
-The current version is **0.1.19-a33**. Built binaries and install tarballs are not in this folder; build them with `scripts/build.sh`.
+The current version is **0.1.26-a33** ([CHANGELOG.md](CHANGELOG.md)). Built binaries and install tarballs are not in this folder; build them with `scripts/build.sh`.
 
 ## Architecture
 
@@ -39,6 +39,7 @@ The printer's loopback interface is down, so supervisor `status` never opens a n
   - Loopback and Tailscale `100.x` addresses still need the key (`X-Api-Key` or `?apikey=`).
 - With no apikey file, every POST returns 403 and controls are disabled. GET status endpoints still work.
 - The console allowlist matches the Mac bridge, except `M3`/`M4` are refused entirely. Temperatures, axis moves, and fans (`M106`/`M107` with optional `P0`/`P1` and `S0–255`) are range-limited. During a print (bridge job, touchscreen job, or a firmware `WORKING_*` status) only `M104`, `M140`, `M220`, `M221`, `M290` (±0.01 / 0.02 / 0.05 mm), `M106`, `M107`, `M105`, and `M114` are allowed; everything that moves the machine returns 409. `G29` is never on the console allow-list; leveling runs only from the Calibration flow.
+- Idle-only console additions (refused with 409 while a bridge job, a touchscreen job or a calibration runs): `M900 K<v>` (linear advance, 0 to 1, `K` only, nothing saved), `M92 E<steps/mm>` (exactly one E word, 500 to 2000; any other word is refused), and bare `M500`. The web console asks for confirmation before it sends `M500`, because `M500` saves every setting `M503` shows. The extruder feed test (`M83`, `M82`, `M104 S0..300`, `G1 E` within ±150 at `F` ≤ 6000) is allowed when idle; `M109` and `G92` are not.
 - Do not commit or publish the apikey file, SSH keys, Wi-Fi credentials, password hashes, or the printer serial.
 
 ## HTTP API (ports 5001 and 80)
@@ -49,8 +50,8 @@ Compatible with Orca's OctoPrint connection and with the repo's Orca plugin clie
 |---|---|---|
 | GET | `/` | Web UI (`www/index.html`) |
 | GET | `/api/version`, `/api/server` | OctoPrint version stubs |
-| GET | `/api/printer` | Temperatures, state, position, `ivi.head`, `ivi.fan` / `ivi.fans` (percent, once a fan command has been seen) |
-| GET | `/api/fan` | Fan state only, `{"on":…,"fan":…,"fans":[…,…]}` (percent; `null` until a fan command has been seen). Public and read-only, no key, for the touchscreen Fan toggle |
+| GET | `/api/printer` | Temperatures, state, position, `ivi.head`, `ivi.fan` (part fan P0, percent) / `ivi.fans` (`[P0, P1]` percent), once a fan command or a job start has set them |
+| GET | `/api/fan` | Fan state only, `{"on":…,"fan":…,"fans":[…,…]}`. `on` and `fan` are the **part cooling fan (P0)**; `fans` is `[P0, P1]` in percent, `null` while unknown. Public and read-only, no key, for the touchscreen Fan toggle |
 | GET | `/api/job` | Active job, progress, resend/stall/lost-line counts |
 | GET | `/api/files`, `/api/files/local`, `/api/ivi/files` | Stored jobs (size, mtime, time, filament, thumbnail flag) and the print queue |
 | GET | `/api/ivi/files/thumb?name=…`, `/api/files/local/<name>/thumbnail` | Thumbnail extracted from the G-code comments |
@@ -88,6 +89,21 @@ Intentionally omitted from this port: print history, timelapse, toolpath preview
 1. Printer settings → Connection: host type **OctoPrint**.
 2. Host is the printer on port 5001, for example `http://<printer-ip>:5001`. Use your printer's own address.
 3. On a RFC 1918 LAN the Device tab works without pasting an API key (LAN trust). From a Tailscale `100.x` address, or any other non-LAN client, enter the key from `/userapp/ivibridge/apikey` on the printer.
+
+## Fans
+
+The firmware has two fans, both on/off: **P0 is the part cooling fan**, **P1 is the heatsink fan** (the firmware runs P1 by itself above 40 °C on an FDM head). Bare `M106` turns **both** on and ignores `S`; `M107` turns both off; `M106 P0` / `M106 P1` switch one. Details: [../docs/stm32.md](../docs/stm32.md#fans).
+
+- **`M106 S0` becomes `M107`.** Slicers write `M106 S0` for “fan off”, which the firmware reads as “both on”. Every line that passes through the daemon (the touchscreen app's stream, the console, the page, bridge job lines) is rewritten when `S` is its only word and is 0, and the rewrite is logged. `M106 P<n> …`, `S` above 0 and bare `M106` are left alone. The same rewrite is applied to files uploaded through the bridge, so the stored copy carries `M107` too.
+- **The record.** `fan_track` follows what the firmware does: `M107` clears both, bare `M106` sets both to 100 %, `M106 P0` / `P1` sets that fan unless `S` is 0, `P` above 1 is ignored. `GET /api/fan` and `ivi.fan` report P0 only; `ivi.fans` has both.
+- **Job start.** If P0 is unknown when a touchscreen job starts (`M2411 S2`), it is recorded as off and logged. The file's own fan lines then update it.
+
+## Job end (touchscreen jobs)
+
+1. The last file line is followed by `M2411 S3`, appended by the app after the final line (laser/CNC: `M5` first). The app's own end-of-job routine closes the file, stops its sender and sets the status to Complete; the touchscreen build described in [../tools/app_patches/](../tools/app_patches/README.md) no longer injects a second `M2411 S3` here (the stock app does, and the firmware rejects it with `Can't trigger stop in current status[1]`).
+2. The firmware accepts the S3 in the working, paused or resume states, enters its stop states and reports `Finish stop` about 2 s later. `M2411 S4` is not used by the app.
+3. The daemon treats `M2411 S3`, `S4` or `M108` followed by 3 s of quiet as the end of the job. If a heater target is still set (the end G-code did not clear it) it sends `M104 S0` / `M140 S0` once each after a further 4 s ([CHANGELOG.md](CHANGELOG.md), 0.1.26). `IVIB_COOL_AFTER_JOB=0` turns that off.
+4. After the job the firmware parks (Z up, E retract if the hotend is above 180 °C, then X0 Y0; it never heats or extrudes): [../docs/stm32.md](../docs/stm32.md#job-states-stop-and-pause).
 
 ## Install and rollback
 
@@ -202,7 +218,7 @@ python3 -W ignore tests/test_boot.py
 
 ## Known limitations
 
-- The board never reports fan state, so the bridge keeps its own record from every `M106`/`M107` it forwards (page, Orca, touchscreen, or job file). That record starts unknown (`null`) after every restart, until the first fan command. The page's fan button follows it. The stock touchscreen Fan toggle does not; the app patch (the fansync baseline that the hook is built on, Filament page and print status page) polls `GET http://127.0.0.1:5001/api/fan` every 2 s while the page is shown and moves the toggle to match, without sending a command. While the state is unknown, the toggle keeps its stock behaviour.
+- The board never reports fan state, so the bridge keeps its own record (see [Fans](#fans)). It is `null` after every restart until the first fan command or job start. The page's fan button follows the record. The stock touchscreen Fan toggle derives its state from the G-code file text; the app patch (the fan sync in the baseline and in the overlay `StatusPageNew.qml`) polls `GET http://127.0.0.1:5001/api/fan` every 2 s while the page is shown and moves the toggle to match, without sending a command. While the state is unknown, the toggle keeps its stock behaviour.
 - Automatic `M114` polls are hidden from the console, as described above.
 - The A33 Linux tree is set up for an OV5640 on the CSI camera port, outputting YUV. There is no ffmpeg on the printer, so the on-printer camera is not used. The Camera tab takes a snapshot or MJPEG URL from a separate camera, with the snapshot view capped at 5 fps in the browser.
 - `lo` is down in the stock boot. The Tailscale `boot.sh` brings it up (Tailscale's userspace forwarding to the bridge needs it), and the touchscreen fan sync relies on it to reach `127.0.0.1:5001`. Without `lo`, the sync fails silently and the toggle behaves as stock.

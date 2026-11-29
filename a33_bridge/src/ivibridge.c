@@ -51,7 +51,7 @@
 #include <limits.h>
 #include "ivi_icons.h"
 
-#define VERSION "0.1.19-a33"
+#define VERSION "0.1.26-a33"
 #define LINEMAX 1024
 #define MAXCLI 8
 #define APPQ 64
@@ -286,6 +286,7 @@ static void parse_status(const char *l) {
 /* fan state, tracked from every M106/M107 written to the STM32 (app, page, job stream). The firmware never
    reports fan state, so this is the bridge's record of the last commands sent: P0/P1, 0..255, -1 = unknown */
 static int g_fan[2] = { -1, -1 };
+static long g_fan_fixed;                 /* 0.1.23: M106 S0 lines sent as M107 since start */
 
 /* print status for the page's Status / Adjust boxes (0.1.19). Tracked from the same writes as fan_track
    (app, page, job stream): speed % (M220 S), flow % (M221 S), the Z of the last extruding XY move, and a
@@ -337,17 +338,60 @@ static void fan_track(const char *line) {
     pt_track(c);
     int on = cmd_word(c, "M106"), off = cmd_word(c, "M107");
     if (!on && !off) return;
-    int pi = -1, sv = 255;
+    /* 0.1.23: track what the IVI firmware really does (V1.3.2, M106 at 0x080256a4, M107 at 0x08025714).
+       The fans are on/off only. M107 turns both off and ignores P. M106 without P turns both fully on and
+       ignores S. M106 P0/P1 sets that fan on unless S is 0. P2..P255 is ignored; a negative P means fan 0. */
+    if (off) { g_fan[0] = g_fan[1] = 0; return; }
+    int seenp = 0, pi = 0, seens = 0; double sv = 0;
     for (const char *w = strchr(c, ' '); w; w = strchr(w, ' ')) {
         w++;
-        if (*w == 'P') pi = atoi(w + 1);
-        else if (*w == 'S') sv = (int)(atof(w + 1) + 0.5);
+        if (*w == 'P' && !seenp) { seenp = 1; pi = atoi(w + 1); }
+        else if (*w == 'S' && !seens) { seens = 1; sv = atof(w + 1); }
     }
-    if (off) sv = 0;
-    if (sv < 0) sv = 0;
-    if (sv > 255) sv = 255;
-    if (pi > 1) return;                                                   /* firmware ignores P > 1 */
-    if (pi < 0) g_fan[0] = g_fan[1] = sv; else g_fan[pi] = sv;
+    if (!seenp) { g_fan[0] = g_fan[1] = 255; return; }
+    if (pi < 0) pi = 0;
+    if (pi > 1) return;
+    g_fan[pi] = (seens && ((long)sv & 0xffff) == 0) ? 0 : 255;
+}
+
+static unsigned cks(const char *s);
+/* 0.1.23: the IVI firmware's M106 without P turns BOTH fans fully on and ignores S, so the usual
+   fan-off line "M106 S0" (Orca, Cura, PrusaSlicer) switched the fans ON. A bare M106 whose only word
+   is S with the value 0 (S0, S0.0, S-0, any case, with or without a comment) is sent as M107 instead.
+   An N<n> prefix is kept and its *checksum is recomputed (a comment is dropped), the line ending is kept, so it is still one
+   line in and one 'ok' back. M106 with P, M106 S>0, bare M106, and anything else are untouched.
+   Returns 1 and writes out when the line was rewritten, else 0 (out untouched). */
+static int fan_fix(const char *in, char *out, size_t on) {
+    const char *p = in; char nb[24] = "";
+    while (*p == ' ' || *p == '\t') p++;
+    if ((*p == 'N' || *p == 'n') && isdigit((unsigned char)p[1])) {
+        size_t k = 0; nb[k++] = 'N'; p++;
+        while (isdigit((unsigned char)*p)) { if (k + 1 >= sizeof nb) return 0; nb[k++] = *p++; }
+        nb[k] = 0;
+        if (*p != ' ' && *p != '\t') return 0;
+        while (*p == ' ' || *p == '\t') p++;
+    }
+    if (*p != 'M' && *p != 'm') return 0;
+    p++; while (*p == '0' && isdigit((unsigned char)p[1])) p++;        /* M0106 */
+    if (strncmp(p, "106", 3)) return 0;
+    p += 3;
+    if (*p && *p != ' ' && *p != '\t' && *p != 'S' && *p != 's') return 0;   /* M1060, M106.1, M106P1 ... */
+    int seens = 0, zero = 0;
+    while (*p && *p != '*' && *p != ';' && *p != '\r' && *p != '\n') {
+        if (*p == ' ' || *p == '\t') { p++; continue; }
+        if (*p != 'S' && *p != 's') return 0;                            /* P, A or anything else: leave it */
+        p++;
+        if (seens++ || !(isdigit((unsigned char)*p) || *p == '.' || *p == '-' || *p == '+')) return 0;
+        char *e; double v = strtod(p, &e);
+        if (e == p || (*e && *e != ' ' && *e != '\t' && *e != '*' && *e != ';' && *e != '\r' && *e != '\n')) return 0;
+        zero = (v == 0.0); p = e;
+    }
+    if (!seens || !zero) return 0;
+    int had_cs = (*p == '*') || nb[0];                                 /* Marlin needs a checksum with N */
+    const char *eol = in + strcspn(in, "\r\n");
+    char body[40]; snprintf(body, sizeof body, "%s%sM107", nb, nb[0] ? " " : "");
+    int k = had_cs ? snprintf(out, on, "%s*%u%s", body, cks(body), eol) : snprintf(out, on, "%s%s", body, eol);
+    return k > 0 && (size_t)k < on;
 }
 static int fan_pct(int v) { return v < 0 ? -1 : (v * 100 + 127) / 255; }
 
@@ -401,9 +445,18 @@ static long long g_net_want_since;
 
 /* ------------------------------------------------------------------ touchscreen (app) job, passive */
 static struct {
-    int active; long long started_ms, last_ms; long lines; double m73_pct; double m73_left_min; int end_seen;
+    int active; long long started_ms, last_ms; long lines; double m73_pct; double m73_left_min; long long m73_ms; int end_seen;
+    int from_bridge;                                   /* 0.1.21: start came from this bridge (Orca/web print=true), not the screen */
     char name[256];                                    /* file name when the start came from this bridge (assist mode) */
 } AJ;
+
+/* 0.1.25c: after a touchscreen job ends, make sure the heaters are off. The stock Complete button used to do this
+   (stopPrinting -> M108, M104 S0, M140 S0); rccpack021c's Complete only closes the page and sends nothing, so the
+   bridge covers slicers whose end G-code leaves a heater on. Only when idle, only if the last T: report still shows a
+   non-zero target, at most twice per heater per job, and never once a new job has started. IVIB_COOL_AFTER_JOB=0 disables. */
+static int g_cool_pending, g_cool_try_t, g_cool_try_b, g_cool_enable = 1;
+static long long g_cool_after, g_cool_deadline, g_cool_last;
+static long g_cool_sent;
 
 /* ------------------------------------------------------------------ network job */
 enum { J_IDLE, J_PREFLIGHT, J_M110, J_STARTING, J_PRINTING, J_PAUSING, J_PAUSED, J_RESUMING,
@@ -425,6 +478,15 @@ static int job_active(void) { return J.st != J_IDLE && J.st != J_DONE && J.st !=
    motion lock uses; any job, from either side, locks jog / home / extrude / console G-code. */
 static int ts_printing(void) { return AJ.active || (!job_active() && S.working[0] && starts(S.working, "WORKING_SCREEN")); }
 static int print_active(void) { return job_active() || ts_printing() || (S.working[0] && starts(S.working, "WORKING")); }
+/* 0.1.21: who started an app-driven job. "bridge" = Orca upload-and-print or the web Print button
+   (assist mode: the app still runs the file). "touchscreen" = started on the screen, or WORKING_SCREEN
+   seen after this process missed M2411 S2. Network-stream jobs use "network" at the call site. */
+static const char *app_job_source(void) {
+    if (AJ.active && AJ.from_bridge) return "bridge";
+    if (ts_printing()) return "touchscreen";
+    return NULL;
+}
+
 
 static void write_current_job(int on) {
     char p[512]; snprintf(p, sizeof p, "%s/current_job", ivib_dir());
@@ -551,10 +613,37 @@ static void to_app(const char *b, size_t n) {
 static void to_app_line(const char *l) { char b[LINEMAX + 4]; int k = snprintf(b, sizeof b, "%s\r\n", l); to_app(b, k); }
 static int to_ser_line(const char *l) {
     if (g_ser < 0) return -1;
+    char fx[LINEMAX + 48]; if (fan_fix(l, fx, sizeof fx)) l = fx;      /* 0.1.23: M106 S0 -> M107 */
     char b[LINEMAX + 48]; int k = snprintf(b, sizeof b, "%s\n", l);
     if (write_all(g_ser, b, k, 1000) < 0) { logf_("serial write failed: %s", strerror(errno)); return -1; }
     fan_track(l);
     return 0;
+}
+
+/* 0.1.24: the stock touchscreen app reads every line of the file it runs and sets its own Fan switch from the TEXT
+   (any line containing "M107" = off, otherwise any line containing "M106" = on, S is ignored), before the bridge sees
+   the line. So an uploaded "M106 S0" left the print-page Fan switch on even though the board's fans were off.
+   On upload the same fan_fix() rewrite is applied to the stored file: only lines that fan_fix() changes (a bare M106 S0 ->
+   M107), everything else byte for byte, written to path.fan then renamed over path. Returns the number of lines
+   rewritten (0 = file untouched), -1 on error (file untouched). Lines over 255 bytes and lines with a NUL are copied as is. */
+static int fan_fix_file(const char *path) {
+    FILE *in = fopen(path, "rb"); if (!in) return -1;
+    char tmp[1100]; snprintf(tmp, sizeof tmp, "%s.fan", path);
+    FILE *out = fopen(tmp, "wb"); if (!out) { fclose(in); return -1; }
+    char *ln = NULL; size_t cap = 0; ssize_t n; int changed = 0, bad = 0;
+    while ((n = getline(&ln, &cap, in)) > 0) {
+        char fx[LINEMAX + 48];
+        if (n < 255 && strlen(ln) == (size_t)n && fan_fix(ln, fx, sizeof fx)) { changed++; if (fputs(fx, out) == EOF) bad = 1; }
+        else if (fwrite(ln, 1, (size_t)n, out) != (size_t)n) bad = 1;
+        if (bad) break;
+    }
+    free(ln);
+    int rd_err = ferror(in);
+    fclose(in);
+    if (fflush(out) || fsync(fileno(out))) bad = 1;
+    if (fclose(out)) bad = 1;
+    if (bad || rd_err || !changed || rename(tmp, path)) { unlink(tmp); return (bad || rd_err) ? -1 : 0; }
+    return changed;
 }
 
 #include "ivi_header.c"
@@ -629,6 +718,8 @@ static void appq_push(const char *raw) {
 static int nook_cmd(const char *n) { return cmd_is(n, "M2410") || cmd_word(n, "M2411"); }
 
 static void app_forward(const char *raw) {
+    char fx[LINEMAX + 48];
+    if (strchr(raw, '\n') && fan_fix(raw, fx, sizeof fx)) { g_fan_fixed++; logf_("fan: app M106 S0 sent as M107 (%ld)", g_fan_fixed); raw = fx; }    /* 0.1.23: M106 S0 -> M107 (touchscreen / its job file) */
     char n[LINEMAX]; norm_cmd(raw, n, sizeof n);
     if (g_ser < 0 || write_all(g_ser, raw, strlen(raw), 1000) < 0) { logf_("serial write (app) failed"); return; }
     g_app_lines++; g_last_app_tx = now_ms(); g_owner = OWN_APP; fan_track(n); zoff_track_cmd(n);
@@ -637,6 +728,8 @@ static void app_forward(const char *raw) {
 }
 
 static void net_send(const char *line, int kind, int purpose, int timeout_ms, const char *e1, const char *e2, const char *e3) {
+    char fx[LINEMAX + 48];
+    if (fan_fix(line, fx, sizeof fx)) { g_fan_fixed++; logf_("fan: M106 S0 sent as M107 (%ld)", g_fan_fixed); line = fx; }  /* 0.1.23: M106 S0 -> M107 (console, page, job stream) */
     memset(&W, 0, sizeof W);
     W.quiet = g_next_quiet; g_next_quiet = 0;
     W.kind = kind; W.purpose = purpose; snprintf(W.cmd, sizeof W.cmd, "%s", line);
@@ -937,8 +1030,12 @@ static void ser_line(char *raw, int rawlen) {
                 W.matched = 1;
                 int settle = 300;
                 if (W.purpose == P_CAL) {
-                    const char *e = getenv("IVIB_CAL_SETTLE_MS");
-                    settle = (e && *e) ? atoi(e) : 45000;
+                    /* 0.1.22: M48's closing lines (Mean/Std dev, Finished!, position report) are followed by the 'ok' within
+                       seconds, so it needs far less than the 45 s that covers G29/G33's trailing moves */
+                    int m48 = !strncmp(W.cmd, "M48 ", 4);
+                    const char *e = getenv(m48 ? "IVIB_CAL_M48_SETTLE_MS" : "IVIB_CAL_SETTLE_MS");
+                    if (m48 && !(e && *e)) e = getenv("IVIB_CAL_SETTLE_MS");
+                    settle = (e && *e) ? atoi(e) : (m48 ? 5000 : 45000);
                     if (settle < 100) settle = 100;
                     if (settle > 120000) settle = 120000;
                 }
@@ -998,15 +1095,22 @@ static int allowed_during_net_job(const char *n) {
 static void app_line(char *raw) {
     char n[LINEMAX]; norm_cmd(raw, n, sizeof n);
     if (cmd_is(n, "M2411 S2") && !job_active()) {
+        /* Keep from_bridge on AJ: 0.1.20 only used it to copy the file name, then every status
+           API reported the job as a touchscreen start. Orca upload-and-print is assist mode. */
         int from_bridge = g_assist_open && now_ms() < g_assist_until;
-        memset(&AJ, 0, sizeof AJ); AJ.active = 1; AJ.started_ms = now_ms(); AJ.m73_pct = -1; g_assist_open = 0; pt_reset();
+        memset(&AJ, 0, sizeof AJ); AJ.active = 1; AJ.started_ms = now_ms(); AJ.m73_pct = -1; AJ.from_bridge = from_bridge; g_assist_open = 0; pt_reset();
         if (from_bridge && J.last_name[0]) snprintf(AJ.name, sizeof AJ.name, "%s", J.last_name);
-        logf_("touchscreen job started");
+        logf_("%s job started", from_bridge ? "bridge (via touchscreen)" : "touchscreen");
+        /* 0.1.25: the PART fan (P0) is never on at the start of a job unless the bridge has seen it turned on, and the board never reports
+           fan state. If the bridge was restarted it does not know yet, and the touchscreen would keep showing the file-text guess
+           ("M106" anywhere = ON) until the file's first fan line, often minutes into the print. Treat unknown as off; the first
+           M106/M107 in the file (or on the console) overwrites it. P1 (heatsink) is left unknown: the firmware drives it by itself. */
+        if (g_fan[0] < 0) { g_fan[0] = 0; logf_("fan: part fan unknown at job start, assumed off"); }
     }
     if (AJ.active) {
         AJ.last_ms = now_ms();
         if (n[0]) AJ.lines++;
-        if (cmd_word(n, "M73")) { const char *p = strstr(n, " P"); if (p) AJ.m73_pct = atof(p + 2); const char *r = strstr(n, " R"); if (r) AJ.m73_left_min = atof(r + 2); }
+        if (cmd_word(n, "M73")) { const char *p = strstr(n, " P"); if (p) AJ.m73_pct = atof(p + 2); const char *r = strstr(n, " R"); if (r) { AJ.m73_left_min = atof(r + 2); AJ.m73_ms = now_ms(); } }
         if (cmd_is(n, "M2411 S3") || cmd_is(n, "M2411 S4") || cmd_is(n, "M108")) AJ.end_seen = 1;
     }
     if (job_active()) {
@@ -1029,6 +1133,8 @@ static void net_console_one(void) {
         char c[96]; snprintf(c, sizeof c, "%s", g_netq[g_netq_h]);
         int qq = g_netq_quiet[g_netq_h]; g_netq_quiet[g_netq_h] = 0; g_netq_h = (g_netq_h + 1) % 16; g_netq_n--;
         g_next_quiet = qq;
+        /* 0.1.24: a queued M92 E / M500 never goes out once a job has started since it was accepted */
+        if ((cmd_word(c, "M92") || cmd_word(c, "M500")) && print_active()) { g_next_quiet = 0; logf_("dropped queued %s: a job started", c); con_add('x', c); return; }
         if (nook_cmd(c)) net_send(c, NW_EXPECT, P_QUERY, 5000, "trigger", NULL, NULL);
         else net_send(c, NW_OK, P_QUERY, 10000, NULL, NULL, NULL);
     }
@@ -1081,13 +1187,29 @@ static void tick(void) {
     /* touchscreen job end: an end word then quiet, or firmware idle + quiet */
     if (AJ.active) {
         int idle = S.working[0] && !starts(S.working, "WORKING") && S.working_ms > AJ.started_ms + 3000;
-        if ((AJ.end_seen && t - AJ.last_ms > 3000) || (idle && t - AJ.last_ms > 15000)) { AJ.active = 0; logf_("touchscreen job ended (%ld lines)", AJ.lines); }
+        if ((AJ.end_seen && t - AJ.last_ms > 3000) || (idle && t - AJ.last_ms > 15000)) {
+            AJ.active = 0; logf_("%s job ended (%ld lines)", AJ.from_bridge ? "bridge" : "touchscreen", AJ.lines);
+            if (g_cool_enable) { g_cool_pending = 1; g_cool_try_t = g_cool_try_b = 0; g_cool_after = t + 4000; g_cool_deadline = t + 90000; g_cool_last = 0; }
+        }
     }
     /* 0.1.19: Adjust commands (temperature / fan / speed / flow / M290, already allow-listed for a job) go
        between job lines. Before, job_tick took every free slot, so they waited until the print ended. */
     if (job_active() && J.st == J_PRINTING && !J.want_cancel && !J.want_pause) net_console_one();
     job_tick();
     net_console_one();
+    if (g_cool_pending) {
+        if (t > g_cool_deadline || AJ.active || job_active() || cal_busy() || (S.working[0] && starts(S.working, "WORKING"))) g_cool_pending = 0;
+        else if (t >= g_cool_after && g_ser >= 0 && net_ready() && !g_netq_n && t - g_last_app_tx > 1500 && S.have_t && t - S.t_ms < 6000 && S.t_ms > g_cool_last + 1500) {   /* a T: report that is newer than our last send */
+            if (S.t_tgt > 0.5 && g_cool_try_t < 2) {
+                g_cool_try_t++; g_cool_sent++; logf_("job end: nozzle target %.0f still set, sending M104 S0", S.t_tgt);
+                g_cool_last = t; S.t_tgt = 0; net_send("M104 S0", NW_OK, P_POLL, 5000, NULL, NULL, NULL);
+            } else if (S.b_tgt > 0.5 && g_cool_try_b < 2) {
+                g_cool_try_b++; g_cool_sent++; logf_("job end: bed target %.0f still set, sending M140 S0", S.b_tgt);
+                g_cool_last = t; S.b_tgt = 0; net_send("M140 S0", NW_OK, P_POLL, 5000, NULL, NULL, NULL);
+            } else if (S.t_tgt <= 0.5 && S.b_tgt <= 0.5) g_cool_pending = 0;
+            else if (g_cool_try_t >= 2 && g_cool_try_b >= 2) g_cool_pending = 0;
+        }
+    }
     /* idle temperature poll, only if the firmware's own reports stopped */
     if (g_poll_s > 0 && !job_active() && !AJ.active && !cal_busy() && net_ready() && t - g_last_app_tx > 2000 &&
         t - S.t_ms > g_poll_s * 1000LL && t - g_last_ser_rx > 1000) {
@@ -1194,6 +1316,27 @@ static int check_command(const char *in, char *out, size_t on, char *err, size_t
         }
         snprintf(out, on, "%s", n); return 0;
     }
+    /* 0.1.24: E-steps only. "M92 E<steps/mm>", one E word, 500..2000. Any X/Y/Z/other word is refused: on a delta
+       the X/Y/Z steps must never change. Nothing is saved by it (M500 is a separate, confirmed command). */
+    if (cmd_word(n, "M92")) {
+        char *e; double v = 0;
+        int ok = !strncmp(n, "M92 E", 5) && n[5] && strspn(n + 5, "0123456789.") == strlen(n + 5);   /* no sign, exponent, hex or spaces */
+        if (ok) { v = strtod(n + 5, &e); ok = e != n + 5 && !*e; }
+        if (!ok) { snprintf(err, en, "M92 only allows E<steps/mm> (X/Y/Z steps are never changed)"); return -1; }
+        if (v < 500 || v > 2000) { snprintf(err, en, "M92 E%g outside 500..2000", v); return -1; }
+        snprintf(out, on, "%s", n); return 0;
+    }
+    /* 0.1.24: bare M500 (save ALL current settings to the board). M501/M502/M500 with words stay refused. */
+    if (!strcmp(n, "M500")) { snprintf(out, on, "%s", n); return 0; }
+    /* 0.1.23: linear advance K, 0..1 only (clears a K left in RAM by a slice; no M500 here) */
+    if (cmd_word(n, "M900")) {
+        char *e; double v = 0;
+        int ok = !strncmp(n, "M900 K", 6) && (isdigit((unsigned char)n[6]) || n[6] == '.');
+        if (ok) { v = strtod(n + 6, &e); ok = e != n + 6 && !*e; }
+        if (!ok) { snprintf(err, en, "M900 only allows K0..1"); return -1; }
+        if (v < 0 || v > 1) { snprintf(err, en, "M900 K%g outside 0..1", v); return -1; }
+        snprintf(out, on, "%s", n); return 0;
+    }
     struct { const char *code; int lo, hi; } lim[] = { {"M104", 0, 300}, {"M140", 0, 120}, {"M220", 10, 300}, {"M221", 10, 200}, {"M106", 0, 255} };
     for (size_t i = 0; i < sizeof lim / sizeof lim[0]; i++) {
         size_t l = strlen(lim[i].code);
@@ -1262,17 +1405,17 @@ static void api_printer(struct cli *c) {
     else sb_add(&s, "\"temperature\":{},");
     if (S.have_pos) sb_add(&s, "\"position\":{\"x\":%.2f,\"y\":%.2f,\"z\":%.2f},", S.x, S.y, S.z); else sb_add(&s, "\"position\":null,");
     sb_add(&s, "\"ivi\":{\"bridge\":\"a33\",\"link\":%s,\"owner\":\"%s\",\"touchscreen_job\":%s,\"working\":",
-        g_ser >= 0 ? "true" : "false", own_name[g_owner], AJ.active ? "true" : "false");
+        g_ser >= 0 ? "true" : "false", own_name[g_owner], (AJ.active && !AJ.from_bridge) ? "true" : "false");
     sb_str(&s, S.working);
     sb_add(&s, ",\"head\":"); sb_str(&s, S.head);
     sb_add(&s, ",\"systat\":%d", S.systat);
-    int f0 = fan_pct(g_fan[0]), f1 = fan_pct(g_fan[1]), fm = f0 > f1 ? f0 : f1;
-    if (fm < 0) sb_add(&s, ",\"fan\":null,\"fans\":[null,null]");
-    else {
-        sb_add(&s, ",\"fan\":%d,\"fans\":[", fm);
-        if (f0 < 0) sb_add(&s, "null,"); else sb_add(&s, "%d,", f0);
-        if (f1 < 0) sb_add(&s, "null]"); else sb_add(&s, "%d]", f1);
-    }
+    /* 0.1.25: "fan" is the PART cooling fan (P0 = fan 0), not the highest of both. P1 is the heatsink fan, which the firmware's
+       auto rule turns on above 40 C by itself; a bare M106/M107 sets both, so P0 follows them. "fans" still lists P0, P1. */
+    int f0 = fan_pct(g_fan[0]), f1 = fan_pct(g_fan[1]);
+    if (f0 < 0) sb_add(&s, ",\"fan\":null"); else sb_add(&s, ",\"fan\":%d", f0);
+    sb_add(&s, ",\"fans\":[");
+    if (f0 < 0) sb_add(&s, "null,"); else sb_add(&s, "%d,", f0);
+    if (f1 < 0) sb_add(&s, "null]"); else sb_add(&s, "%d]", f1);
     sb_add(&s, ",\"autostart\":%s,\"zoffset\":", g_autostart ? "true" : "false");
     zoff_json(&s);
     zoff_want_probe();
@@ -1281,7 +1424,8 @@ static void api_printer(struct cli *c) {
     /* 0.1.19 Status / Adjust boxes: what is printing and the live adjust values */
     {
         int act = print_active();
-        const char *src = job_active() ? "network" : ts_printing() ? "touchscreen" : act ? "printer" : NULL;
+        const char *src = job_active() ? "network" : app_job_source();
+        if (!src && act) src = "printer";
         sb_add(&s, ",\"print\":{\"active\":%s,\"source\":", act ? "true" : "false");
         if (src) sb_str(&s, src); else sb_add(&s, "null");
         sb_add(&s, ",\"paused\":%s", (act && paused) ? "true" : "false");
@@ -1296,11 +1440,29 @@ static void api_printer(struct cli *c) {
 }
 
 
+/* 0.1.20: the slicer's own progress (M73 P/R seen in the touchscreen job's stream) for the touchscreen's
+   Status page. The stock app's percent is sent-bytes / file-size, and comments count only in the file
+   size, so it stays far below the real progress on a file with a config block. left_s counts down from
+   the last M73 R (minutes) and is omitted when no R was seen. null when no touchscreen job / no M73 P. */
+static void ts_progress_json(struct sb *s) {
+    if (!AJ.active || AJ.m73_pct < 0) { sb_add(s, "null"); return; }
+    double pct = AJ.m73_pct > 100 ? 100 : AJ.m73_pct;
+    sb_add(s, "{\"pct\":%.1f", pct);
+    if (AJ.m73_ms) {
+        double left = AJ.m73_left_min * 60.0 - (now_ms() - AJ.m73_ms) / 1000.0;
+        if (left < 0) left = 0;
+        sb_add(s, ",\"left_s\":%.0f", left);
+    }
+    sb_add(s, ",\"source\":\"m73\"}");
+}
+
 static void api_ivi_settings_get(struct cli *c) {
     struct sb s = {0};
     sb_add(&s, "{\"autostart\":%s,\"zoffset\":", g_autostart ? "true" : "false");
     zoff_json(&s);
     zoff_want_probe();
+    sb_add(&s, ",\"progress\":");
+    ts_progress_json(&s);
     sb_add(&s, "}");
     jreply(c, 200, &s);
 }
@@ -1360,13 +1522,13 @@ static void api_ivi_zzero(struct cli *c) {
 }
 
 /* GET /api/fan: read-only fan state for the touchscreen's Fan toggle (polled from 127.0.0.1, no key).
-   "on" = any fan above 0, "fan" = highest fan in %, "fans" = P0/P1 in %; all null until a fan command is seen */
+   0.1.25: "on" and "fan" are the PART cooling fan only (P0): on = P0 above 0, fan = P0 in %. "fans" = P0/P1 in % (P1 = heatsink fan, which the
+   firmware also runs by itself above 40 C, so it never drives the toggle). All null until a fan command is seen or a touchscreen job starts. */
 static void api_fan(struct cli *c) {
     struct sb s = {0};
-    int f0 = fan_pct(g_fan[0]), f1 = fan_pct(g_fan[1]), fm = f0 > f1 ? f0 : f1;
-    if (fm < 0) { sb_add(&s, "{\"on\":null,\"fan\":null,\"fans\":[null,null]}"); jreply(c, 200, &s); return; }
-    sb_add(&s, "{\"on\":%s,\"fan\":%d,\"fans\":[", fm > 0 ? "true" : "false", fm);
-    if (f0 < 0) sb_add(&s, "null,"); else sb_add(&s, "%d,", f0);
+    int f0 = fan_pct(g_fan[0]), f1 = fan_pct(g_fan[1]);
+    if (f0 < 0) sb_add(&s, "{\"on\":null,\"fan\":null,\"fans\":[null,");
+    else sb_add(&s, "{\"on\":%s,\"fan\":%d,\"fans\":[%d,", f0 > 0 ? "true" : "false", f0, f0);
     if (f1 < 0) sb_add(&s, "null]}"); else sb_add(&s, "%d]}", f1);
     jreply(c, 200, &s);
 }
@@ -1496,12 +1658,13 @@ static void api_job(struct cli *c) {
         sb_add(&s, "}}");
     } else if (AJ.active) {
         double el = (t - AJ.started_ms) / 1000.0;
+        const char *src = AJ.from_bridge ? "bridge" : "touchscreen";
         sb_add(&s, "{\"job\":{\"file\":{\"name\":"); if (AJ.name[0]) sb_str(&s, AJ.name); else sb_add(&s, "null");
-        sb_add(&s, ",\"origin\":\"printer\"}},\"progress\":{\"completion\":");
+        sb_add(&s, ",\"origin\":\"%s\"}},\"progress\":{\"completion\":", AJ.from_bridge ? "local" : "printer");
         if (AJ.m73_pct >= 0) sb_add(&s, "%.1f", AJ.m73_pct); else sb_add(&s, "null");
         sb_add(&s, ",\"printTime\":%.0f,\"printTimeLeft\":", el);
         if (AJ.m73_left_min > 0) sb_add(&s, "%.0f", AJ.m73_left_min * 60); else sb_add(&s, "null");
-        sb_add(&s, ",\"filepos\":%ld},\"state\":\"Printing\",\"ivi\":{\"source\":\"touchscreen\",\"lines_sent\":%ld}}", AJ.lines, AJ.lines);
+        sb_add(&s, ",\"filepos\":%ld},\"state\":\"Printing\",\"ivi\":{\"source\":\"%s\",\"lines_sent\":%ld}}", AJ.lines, src, AJ.lines);
     } else {
         sb_add(&s, "{\"job\":{\"file\":{\"name\":"); if (J.last_name[0]) sb_str(&s, J.last_name); else sb_add(&s, "null");
         sb_add(&s, ",\"origin\":\"local\"}},\"progress\":{\"completion\":null,\"printTime\":null,\"printTimeLeft\":null,\"filepos\":null},\"state\":");
@@ -1893,6 +2056,7 @@ static void finish_upload(struct cli *c) {
     }
     if (in >= 0) close(in);
     unlink(c->up_tmp);
+    { int fx = fan_fix_file(tmp2); if (fx > 0) logi_("rewrote %d \"M106 S0\" line(s) to M107 in %s (the touchscreen reads the file text for its Fan switch)", fx, safe); else if (fx < 0) logf_("fan rewrite skipped for %s", safe); }
     if (rename(tmp2, dst)) { unlink(tmp2); jerr(c, 500, "could not store file"); return; }
     struct stat st2; size_t outlen = (size_t)flen_o;
     if (stat(dst, &st2) == 0) outlen = (size_t)st2.st_size;
@@ -2159,7 +2323,8 @@ static void handle(struct cli *c) {
             if (print_active() && !(cmd_word(out, "M104") || cmd_word(out, "M140") || cmd_word(out, "M220") || cmd_word(out, "M221") ||
                                   cmd_word(out, "M290") ||
                                   cmd_word(out, "M106") || cmd_word(out, "M107") || cmd_word(out, "M105") || cmd_word(out, "M114"))) {
-                jerr(c, 409, "only temperature/fan/speed/flow/Z-offset commands while a job runs"); return;
+                jerr(c, 409, (cmd_word(out, "M500") || cmd_word(out, "M92")) ? "M92 E and M500 are refused while a job runs"
+                     : "only temperature/fan/speed/flow/Z-offset commands while a job runs"); return;
             }
             snprintf(list[i], 96, "%s", out);
         }
@@ -2267,6 +2432,7 @@ static void usage(void) {
 int main(int argc, char **argv) {
     int o; g_log = stderr;
     if (argc >= 2 && !strcmp(argv[1], "--add-header")) return ivi_add_header_main(argc, argv);
+    { const char *ca = getenv("IVIB_COOL_AFTER_JOB"); if (ca && *ca == '0') g_cool_enable = 0; }
     { const char *lm = getenv("IVIB_LOG_MAX"); if (lm && *lm) { long long v = atoll(lm); if (v >= 256) g_log_max = v; } }
     while ((o = getopt(argc, argv, "s:L:p:2:b:k:K:u:l:cnP:W:R:w:hV")) != -1) switch (o) {
         case 's': g_serial = optarg; break;

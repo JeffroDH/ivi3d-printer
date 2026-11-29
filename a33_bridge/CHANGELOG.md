@@ -2,6 +2,129 @@
 
 Versions are tagged `X.Y.Z-a33`. This log covers the on-printer daemon only, not the Mac/PC bridge in `bridge/`.
 
+## 0.1.26-a33
+
+Heaters off after a touchscreen job.
+
+  • **Cool after job.** A touchscreen or bridge-assisted job is over when the
+    app has sent `M2411 S3` / `S4` / `M108` and the line has been quiet for
+    3 s. Four seconds later, if the last `T:` report still shows a non-zero
+    nozzle or bed target and the printer is idle, the bridge sends `M104 S0`
+    and `M140 S0` once each (at most two tries each, abandoned after 90 s,
+    cancelled if a new job or a calibration starts, a further send needs a
+    `T:` report newer than 1.5 s after the last send). With an end G-code that
+    already turns the heaters off nothing is sent. `IVIB_COOL_AFTER_JOB=0`
+    disables it. The bridge never sends `M2411 S4` after a touchscreen job:
+    the firmware is already idle after `Finish stop`.
+
+  • **Reference build.** `scripts/build.sh` on this tree gives an ARMv7
+    static `ivibridge` with sha256
+    `b5c0cb9b2cc09c5a19c8f08fdc4e5b26b44882406eb4d7528d62c232264931f2`
+    (reproducible; the toolchain is Debian `gcc-arm-linux-gnueabihf`) and
+    `www/index.html` has sha256 `57ac61de95b12c39f71ae484b793df66b6e3fa43f783d61c4d36921e8a53c510`.
+
+## 0.1.25-a33
+
+The fan state follows the part fan.
+
+  • `GET /api/fan` and `ivi.fan` describe the **part cooling fan
+    (P0)** only: `on` = P0 above 0, `fan` = P0 in percent. `fans` is
+    `[P0, P1]`; P1 is the heatsink fan, which the firmware runs by itself
+    above 40 °C. A heatsink-only command (`M106 P1 …`) no longer turns the
+    part-fan switch on. Bare `M106` / `M107` still set both.
+  • **Unknown part fan at job start is off.** After a bridge restart the
+    record is `null`. On `M2411 S2` with P0 unknown the bridge sets P0 to 0
+    and logs `fan: part fan unknown at job start, assumed off`. A known value
+    is kept, and the file's own `M106` / `M107` overwrite it as usual. P1
+    stays unknown.
+
+## 0.1.24-a33
+
+E-steps and save from the console, and fan text in uploaded files.
+
+  • **Console `M92 E<steps/mm>`.** Exactly one E word, digits and one optional
+    `.` only, 500 to 2000. Any X/Y/Z/T/S or other word, a sign, an exponent,
+    hex, a second E, bare `M92`, or a value outside the range is refused (400).
+    A batch with any refused entry is refused whole.
+  • **Console `M500`.** Bare only (`M500 S1`, `M501`, `M502` stay refused).
+    Typing it in the web console opens a confirm dialog (“Save settings to the
+    printer?”, Cancel is the default) because `M500` saves everything `M503`
+    shows: mesh, Z offset, E-steps, linear advance K, acceleration.
+  • Both are idle-only: refused (409) while a bridge job, a touchscreen job
+    (printing or paused) or a calibration runs. A queued `M92` / `M500` is
+    dropped if a job starts before it is sent.
+  • **Upload rewriting.** A file uploaded through the bridge (Orca Upload /
+    Upload and Print, the web page) is stored with each bare `M106 S0` line
+    rewritten to `M107`, by the same `fan_fix` as the runtime. Only lines
+    that change differ; a failure leaves the original; lines of 255 bytes or
+    more, or containing a NUL, are copied as is. The stock app reads the file
+    text to decide its Fan switch, so this keeps the switch honest.
+
+## 0.1.23-a33
+
+Fan-off fix, fan tracking, linear-advance K from the console.
+
+  • **`M106 S0` → `M107`.** The firmware treats `M106` without `P` as “both
+    fans on” and never reads `S`; Orca, Cura and Prusa write `M106 S0` for
+    fan off. The bridge rewrites a line whose only word is `S` with value 0
+    (`S0`, `S0.0`, `S-0`, any case, trailing comment, `N<n>` prefix and
+    `*checksum`) to `M107` on every path: the touchscreen app's stream, the
+    console, the page, and bridge-owned job lines. With a line number the
+    checksum is recomputed. One line in, one line out, so the app still gets
+    one `ok`. `M106 P<n> S…`, `M106 S>0`, bare `M106`, `M106 S` without a
+    value, and other words are untouched. Each rewrite is logged.
+  • **`fan_track`.** The record follows what the firmware does: `M107` clears
+    both fans; `M106` without `P` sets both to 100 %; `M106 P0` / `P1` sets
+    that fan on unless `S` is 0; `P` above 1 is ignored. The fans are on/off,
+    so the API and page show 0 or 100 %.
+  • **Console `M900 K<v>`**, 0 to 1, `K` only, refused while any print runs.
+    Nothing is saved. The extruder feed test words (`M83`, `M82`,
+    `M104 S0..300`, `G1 E` within ±150 with `F` ≤ 6000) are allowed when idle;
+    `M109`, `G92` are not.
+
+## 0.1.22-a33
+
+Probe repeatability on the Calibration page.
+
+  • **Probe repeatability (M48).** `POST /api/ivi/cal/start
+    {"action":"repeat","n":10,"x":0,"y":0,"bed":60}` (n 4 to 20, x/y within
+    80 mm of the centre, bed optional 40 to 80). Gate: idle, nozzle at or
+    below 40 °C. Prompts for the build plate and the probe, homes, moves to
+    X0 Y0 Z100, optionally heats the bed, then sends `M48 P<n> V2 X<x> Y<y>`.
+    Results: every sample, mean, standard deviation, min, max, range, and a
+    verdict on the range (below 0.020 mm good, 0.020 to 0.050 fair, above
+    0.050 poor). Nothing is saved (no `M500`, no `M503`). If the bed was
+    heated, `M140 S0` goes out before the “remove the probe” prompt. Cancel
+    at a prompt stops at once; cancel while heating turns the bed off; cancel
+    during `M48` waits for the probing in progress (no `M410`). The last 8
+    runs are kept in RAM for comparison. The console still refuses `M48`,
+    `G29`, `G30` and `G33`.
+
+## 0.1.21-a33
+
+Job source for Orca and web starts.
+
+  • `ivi.print.source` is `bridge` for an Orca Upload and Print or a web
+    Print (the start goes through the touchscreen app), `touchscreen` for a
+    job started on the screen, and `network` for an `IVIB_NET_STREAM` job.
+    `ivi.touchscreen_job` is true only for a screen start, `/api/job`
+    `ivi.source` follows the same split, and `job.file.origin` is `local` for
+    a bridge start and `printer` for a screen start. The start window opens
+    when the request is posted, so a print that begins before the app's ack
+    is still attributed to the bridge. The status page says “bridge job” and
+    shows the touchscreen banner only for a screen start.
+
+## 0.1.20-a33
+
+Slicer progress on the touchscreen.
+
+  • `GET /api/ivi/settings` carries `progress` (`pct`, `left_s`, `source`
+    `m73`) for a touchscreen job, taken from the `M73 P` / `M73 R` lines in
+    the stream; `null` when no job or no `M73 P`. The app's own percent is
+    sent bytes over file size, which stays far below the real progress on a
+    file with a config block. The touchscreen Status page shows the bridge's
+    percent and the ring follows it (needs the matching app pack).
+
 ## 0.1.19-a33
 
 Print-time Status and Adjust, a round-bed mesh map, heated leveling, and a
