@@ -214,7 +214,7 @@ Head → controller **[V]**:
 | `A6` / `C0` | probe state |
 | `A7` | u16 big-endian CNC speed |
 
-There is no PID on the wire and no head-firmware update command. Reported temperatures and fan bits do not time out if the head stops sending **[V]**. A stuck high reading cannot be distinguished from a real one on the controller side **[I]**.
+The 2026-11-29 toolhead image and how it handles these frames: [toolhead.md](toolhead.md). There is no PID on the wire and no head-firmware update command. Reported temperatures and fan bits do not time out if the head stops sending **[V]**. A stuck high reading cannot be distinguished from a real one on the controller side **[I]**.
 
 ### Head type codes (`A0` byte 1)
 

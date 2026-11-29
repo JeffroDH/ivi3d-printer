@@ -44,6 +44,8 @@ There are **two** SWD-style headers — pick the target deliberately:
 - Clone fidelity varies; treat as a cheap SWD adapter, not a guaranteed ST authentic probe.
 - **Readout protection:** this unit is level 0 (`FLASH_OPTCR` `0x0FFFAAED`). **Never unlock, and never mass-erase**, on either MCU. No reset, halt, program, or option-byte write.
 
+The toolhead is a third SWD target, not one of those two mainboard headers. Its 5-pin 1.0 mm JST SH is labeled DIO, CLK, RST, 3V3, GND. Read-only configs: [tools/toolhead/toolhead_identify.cfg](../tools/toolhead/toolhead_identify.cfg) and [tools/toolhead/toolhead_dump.cfg](../tools/toolhead/toolhead_dump.cfg). The 2026-11-29 image is [firmware/toolhead_dump/](../firmware/toolhead_dump/README.md). Unplug the head, power it from the probe's 3.3 V pin only, and use the same no-reset / no-halt / no-write rules. See [toolhead.md](toolhead.md).
+
 Software for macOS: `brew install stlink` / OpenOCD. The 2026-11-10 STM32 image (512 KB flash, system ROM, OTP, option bytes) is [firmware/stm32_dump/](../firmware/stm32_dump/README.md). Two flash reads matched. The read that produced it is [tools/stm32/openocd_readonly.cfg](../tools/stm32/openocd_readonly.cfg):
 
 ```

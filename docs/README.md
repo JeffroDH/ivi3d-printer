@@ -20,6 +20,7 @@ Confidence tags used throughout: **[V]** read in firmware, a boot log, or a live
 | [stm32.md](stm32.md) | Motion firmware: chip ID, RDP, flash map, bootloader, update protocol, fans, laser head, CAN, UARTs |
 | [a33.md](a33.md) | Touchscreen board: Qt app, touch, sshd, kore upload, update package, boot, where ivibridge sits |
 | [gd32.md](gd32.md) | GD32E230 soft-power controller |
+| [toolhead.md](toolhead.md) | Toolhead GD32E103: SWD, dump, CAN handlers, fan output |
 | [backups.md](backups.md) | What has been backed up, the restore routes, and the A33 rescue kit |
 
 ## Driving the printer

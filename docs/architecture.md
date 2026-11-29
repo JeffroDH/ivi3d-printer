@@ -7,6 +7,7 @@ The IVI 3D Printer is a delta (rod 357.50 mm, radius 160.31 mm, height 233.22 mm
 | **STM32F407VET6** | Marlin-derived motion firmware, "V1.3.2-alpha". IDCODE `0x10076413`, RDP level 0, 512 KB. Dump: [firmware/stm32_dump/](../firmware/stm32_dump/README.md) | USB-C CDC serial, 115200 8N1. SWD on the central 5-pin header **[O]** |
 | **Allwinner A33** (Sinlinx-style module) | Linux 3.4.39, Qt 5.9.6 touchscreen UI, kore HTTP | Wi-Fi TCP 8080 and UDP 20050 on stock boot; TCP 5001 and 80 when [ivibridge](../a33_bridge/README.md) is running. Debug console on `DEBUGUART` / the front 3-pin, **ttyS2 at 115200 8N1** **[V]** |
 | **GD32E230F4** | Soft power button and rail sequencer. No serial link **[V]** | Lower SWD 5-pin is the likely target **[I]**; chip-pin continuity is **[U]** |
+| **GD32E103TBU6** (on the toolhead) | Head MCU on CAN: fan, power PWM, and status. Dump: [firmware/toolhead_dump/](../firmware/toolhead_dump/README.md) | SWD on the toolhead 5-pin header (DIO, CLK, RST, 3V3, GND). See [toolhead.md](toolhead.md) |
 
 ## How the two main CPUs are wired
 
@@ -22,7 +23,7 @@ Wi-Fi  ── AP6236 ── A33 ── EHCI ── GL850G hub ── CH340C ─�
 - The A33 sees the motion controller as **`/dev/ttyUSB0`** (CH340, `1a86:7523`, hub port 2). On stock boot only `IVI-Main-Controller` holds that port **[V]**. With ivibridge installed, the bridge holds the real node (`/dev/ivi-stm32`) and `/dev/ttyUSB0` is a pty link that the app opens, so the app and the network share the one link ([native_print.md](native_print.md)).
 - The PC's USB-C port enumerates the STM32's own CDC interface (`0483:5740`, product `BLACK_F407VE CDC in FS Mode`), not Linux **[V]**. `M997` on that port restarts into the bootloader, which enumerates as `STM32 Virtual ComPort` on the same node **[V]**. See [stm32.md](stm32.md#boot-decision).
 - G-code on both ports is plain lines. The A33 sends no line numbers and no checksums. The PC port uses Marlin line numbers and checksums **[V]**.
-- Toolheads sit on **CAN2** at 500 kbit/s, controller TX id `0x12`. Hotend heat, the head fans, the probe, the laser, and the spindle are on the head, not on mainboard MOSFETs **[V]**. See [stm32.md](stm32.md).
+- Toolheads sit on **CAN2** at 500 kbit/s, controller TX id `0x12`. Hotend heat, the head fans, the probe, the laser, and the spindle are on the head, not on mainboard MOSFETs **[V]**. See [stm32.md](stm32.md) and [toolhead.md](toolhead.md).
 
 The front bottom-left 5-pin next to the CH340C is a separate connector. Which of the CH340's USB or UART pins it carries is **[U]**.
 
@@ -72,4 +73,4 @@ The STM32 on this board is irreplaceable.
 
 ## Where to go next
 
-[stm32.md](stm32.md) · [a33.md](a33.md) · [gd32.md](gd32.md) · [wifi_touch.md](wifi_touch.md) · [native_print.md](native_print.md) · [calibration.md](calibration.md) · [backups.md](backups.md) · [mainboard.md](mainboard.md) · [tools.md](tools.md)
+[stm32.md](stm32.md) · [a33.md](a33.md) · [gd32.md](gd32.md) · [toolhead.md](toolhead.md) · [wifi_touch.md](wifi_touch.md) · [native_print.md](native_print.md) · [calibration.md](calibration.md) · [backups.md](backups.md) · [mainboard.md](mainboard.md) · [tools.md](tools.md)

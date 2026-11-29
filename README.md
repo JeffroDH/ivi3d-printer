@@ -12,7 +12,7 @@ The current way to run the printer over the network is the **on-printer A33 brid
 | Motion controller | STM32F407VET6 (IDCODE `0x10076413`, RDP level 0), **Marlin "V1.3.2-alpha"**. App at `0x08010000`; bootloader in sectors 0–1; Marlin `V81` settings in sectors 2–3 (sector 3 live). Full 512 KB dump: [firmware/stm32_dump/](firmware/stm32_dump/README.md). See [docs/stm32.md](docs/stm32.md). |
 | Main board | One combined board, `A33_407MB_200916`: **Allwinner A33** (Linux 3.4 / Qt 5.9.6 UI + kore HTTP), **STM32F407VET6** (motion), **GD32E230F4** (soft power). A CH340C on a GL850G hub links the A33 to STM32 USART2. `DEBUGUART` / the front 3-pin is the A33 console (ttyS2, 115200). See [docs/architecture.md](docs/architecture.md) and [docs/mainboard.md](docs/mainboard.md). |
 | Motors | Smart **closed-loop** drivers (the closed loop lives in the drivers; the STM32 still sends STEP/DIR and reads faults over UART). |
-| Tool heads | 3D print (0.15–0.4 mm nozzles; beta shipped 0.3 mm), laser, and CNC (BLDC spindle). Each head has its own MCU on **CAN**; hotend heating and sensing, the head fans, the probe, the laser, and the spindle are controlled through it. |
+| Tool heads | 3D print (0.15–0.4 mm nozzles; beta shipped 0.3 mm), laser, and CNC (BLDC spindle). Each head has a **GD32E103TBU6** on **CAN**; hotend heating and sensing, the head fans, the probe, the laser, and the spindle are controlled through it. A 2026-11-29 read-only SWD dump is [firmware/toolhead_dump/](firmware/toolhead_dump/README.md). See [docs/toolhead.md](docs/toolhead.md). |
 | Other sensors | Door switch, filament runout, temp/humidity, load cell, clip-on nozzle probe for auto-level, thermal runaway protection. |
 | USB-C | Direct serial link to the STM32, **115200 8N1**, plain line G-code. `M997` restarts into the bootloader (`STM32 Virtual ComPort` on the same port); `A4` starts the app again. Stop any USB bridge first. See [docs/stm32.md](docs/stm32.md#recovery). |
 
@@ -84,6 +84,7 @@ A longer index, including older decompile notes, is [docs/README.md](docs/README
 | [docs/stm32.md](docs/stm32.md) | Motion firmware: chip ID, RDP, flash map, bootloader, update protocol, fans, CAN, UARTs, recovery. |
 | [docs/a33.md](docs/a33.md) | Touchscreen board: Qt app, touch, sshd, kore upload, boot chain, console. |
 | [docs/gd32.md](docs/gd32.md) | GD32E230 soft-power controller. |
+| [docs/toolhead.md](docs/toolhead.md) | Toolhead GD32E103: SWD header, dump, CAN handlers, fan pin. |
 | [docs/mainboard.md](docs/mainboard.md) | Board photos, silkscreen, connectors. |
 | [docs/network.md](docs/network.md) | What answers on the LAN. |
 | [docs/calibration.md](docs/calibration.md) | Calibration view and API, G33 / G29 / paper-test math, heated leveling, mesh map, Z-offset display, `M420` after `G28`. |
@@ -99,6 +100,7 @@ A longer index, including older decompile notes, is [docs/README.md](docs/README
 | [docs/marlin_M115.txt](docs/marlin_M115.txt), [docs/marlin_M503_settings.txt](docs/marlin_M503_settings.txt) | Firmware info and a settings dump from a beta unit. |
 | [firmware/Firmware/](firmware/Firmware/) | Stock firmware: `firmware` (UI app), `firmware.supx` (motion), `config.ini` / `config2.ini`. |
 | [firmware/stm32_dump/](firmware/stm32_dump/README.md) | 2026-11-10 read-only SWD dump: 512 KB flash, system ROM, blank OTP, option bytes. |
+| [firmware/toolhead_dump/](firmware/toolhead_dump/README.md) | 2026-11-29 read-only SWD dump of the toolhead GD32E103: 128 KB flash and option bytes. |
 | [tools/](tools/README.md) | Touch navigator, STM32 dump/probe helpers, framebuffer and tap helpers, A33 rescue kit, rcc QML packer, IviHook sources, command-map regenerators. |
 | [tools/ivi_hook/](tools/ivi_hook/README.md) | QML overlay sources (IviHook, Status and Adjust pages, progress ring, main window) with their `SHA256SUMS`. Packed app binaries are not stored here. |
 | [tools/app_patches/](tools/app_patches/README.md) | Touchscreen app builds (checksums of the reference packs) and `no_second_stop.py`, the 4-byte patch that removes the duplicate `M2411 S3` at job end. |
