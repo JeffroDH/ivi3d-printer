@@ -154,15 +154,47 @@ Item {
         lastPrintStatus = st;
     }
 
+    property int progFail: 0
+
+    // Slicer progress (M73 P/R) of the running print, from /api/ivi/settings "progress"
+    // ({pct, left_s} or null). StatusPageNew shows it instead of the stock percent while it is
+    // >= 0. A bridge without the field (<= 0.1.19) or two failed polls in a row put it back to -1.
+    function setProgress(w, pr) {
+        var pct = -1, left = -1;
+        if (pr && pr.pct != null) {
+            var v = parseFloat(pr.pct);
+            if (!isNaN(v) && v >= 0)
+                pct = Math.min(100, v);
+            if (pct >= 0 && pr.left_s != null) {
+                var l = parseInt(pr.left_s);
+                if (!isNaN(l) && l >= 0)
+                    left = l;
+            }
+        }
+        if (w.iviPct !== pct)
+            w.iviPct = pct;
+        if (w.iviLeftS !== left)
+            w.iviLeftS = left;
+    }
+
     function pullSettings() {
         var x = new XMLHttpRequest();
         x.onreadystatechange = function() {
-            if (x.readyState !== 4 || x.status !== 200)
+            if (x.readyState !== 4)
                 return;
+            var w = hook.win();
+            if (x.status !== 200) {
+                if (w && ++progFail >= 2)
+                    hook.setProgress(w, null);
+                return;
+            }
+            progFail = 0;
             var o;
             try { o = JSON.parse(x.responseText); } catch (e) { return; }
-            var w = hook.win();
-            if (!w || !o || !o.zoffset)
+            if (!w || !o)
+                return;
+            hook.setProgress(w, o.progress);
+            if (!o.zoffset)
                 return;
             var h = o.zoffset.height;
             if (h != null && h !== "") {

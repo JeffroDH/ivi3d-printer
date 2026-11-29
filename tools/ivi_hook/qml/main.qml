@@ -37,6 +37,10 @@ Window {
     // and does not include this offset.
     property real iviZBabystep: 0
     property real iviZHeight: -1
+    // Slicer progress of the running print (M73 P / R), pushed by IviHook from the
+    // bridge: percent 0..100 and seconds left. -1 = not reported (stock progress).
+    property real iviPct: -1
+    property int iviLeftS: -1
 
     signal closeFilePage();
     signal letWizardPageClose();

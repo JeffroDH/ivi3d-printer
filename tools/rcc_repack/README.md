@@ -18,9 +18,11 @@ are not stored in this repository.
 ## Pack
 
 ```sh
+# stage the overlay so that only qml/ is rooted at / (tools/ivi_hook also holds a README)
+mkdir -p /tmp/overlay && cp -r tools/ivi_hook/qml /tmp/overlay/qml
 python3 tools/rcc_repack/repack_rcc.py pack \
   --input IVI-Main-Controller.fansync \
-  --overlay tools/ivi_hook \
+  --overlay /tmp/overlay \
   --output IVI-Main-Controller.rccpack \
   --rcc /path/to/qt-5.9.6/bin/rcc \
   --work-dir /tmp/repack_work
@@ -29,13 +31,21 @@ python3 tools/rcc_repack/repack_rcc.py pack \
 The subcommand name `pack` may be omitted when the first flag is `--input`.
 
 `--overlay` is a directory tree whose paths are rooted at `/` in the
-resource filesystem. For the hook sources in this repo that means:
+resource filesystem. Every file in it is packed, so stage only `qml/`
+as above. For the sources in this repo that means:
 
 | Overlay path | Resource path | Effect |
 |---|---|---|
 | `tools/ivi_hook/qml/main.qml` | `/qml/main.qml` | replace (declares `IviHook`) |
 | `tools/ivi_hook/qml/IviHook.qml` | `/qml/IviHook.qml` | add |
 | `tools/ivi_hook/qml/ControlPageInPrinting.qml` | `/qml/ControlPageInPrinting.qml` | replace |
+| `tools/ivi_hook/qml/QmlCircularProgress.qml` | `/qml/QmlCircularProgress.qml` | replace |
+| `tools/ivi_hook/qml/StatusPageNew.qml` | `/qml/StatusPageNew.qml` | replace |
+
+The result is rccpack022 (see [../app_patches/](../app_patches/README.md)).
+Two packs built from the same overlay differ only in the 4-byte
+timestamps `rcc` stores for each resource, so their sha256 differ while
+the ELF layout and every resource are identical.
 
 Hidden files and `__pycache__` are skipped. After `rcc` runs, the tool
 round-trips the `qres` blob and refuses to write an output if any overlaid
