@@ -20,10 +20,18 @@ CONFIG_DEVTMPFS_MOUNT=y
 CONFIG_BLK_DEV_INITRD=y
 CONFIG_RD_GZIP=y
 CONFIG_TMPFS=y
-# USB device side (OTG) only: optional read-only mass-storage gadget via configfs
+# USB device side (OTG) only: read-only mass-storage gadget via configfs
+# (auto-started on FEL boot). The USB host core itself is not built (v3).
+CONFIG_USB_SUPPORT=y
+# CONFIG_USB is not set
 CONFIG_USB_MUSB_HDRC=y
 CONFIG_USB_MUSB_SUNXI=y
 CONFIG_USB_MUSB_GADGET=y
+# CONFIG_USB_MUSB_HOST is not set
+# CONFIG_USB_MUSB_DUAL_ROLE is not set
+CONFIG_EXTCON=y
+CONFIG_USB_LIBCOMPOSITE=y
+CONFIG_USB_F_MASS_STORAGE=y
 CONFIG_NOP_USB_XCEIV=y
 CONFIG_PHY_SUN4I_USB=y
 CONFIG_USB_GADGET=y
@@ -52,3 +60,12 @@ CONFIG_MAGIC_SYSRQ=y
 # CONFIG_USB_EHCI_HCD is not set
 # CONFIG_USB_OHCI_HCD is not set
 CONFIG_DEBUG_FS=y
+# v4: no CPU frequency/voltage scaling. The SoC stays at the U-Boot SPL clock and
+# DCDC3 voltage (1008 MHz / 1.20 V = stock boot_clock / dcdc3_vol); with cpufreq-dt the
+# OPP table would move vdd-cpu (DCDC3) between 1.04 V and 1.20 V.
+# CONFIG_CPU_FREQ is not set
+# v4: mmc trace events (boot-time "trace_event=mmc:*" in fel-boot.scr) so the failing
+# eMMC init command is recorded and copied to the microSD; no function tracer.
+CONFIG_FTRACE=y
+# CONFIG_FUNCTION_TRACER is not set
+CONFIG_ENABLE_DEFAULT_TRACERS=y

@@ -1,0 +1,65 @@
+[    0.033982] /cpus/cpu@0 missing clock-frequency property
+[    0.034223] /cpus/cpu@1 missing clock-frequency property
+[    0.034249] /cpus/cpu@2 missing clock-frequency property
+[    0.034271] /cpus/cpu@3 missing clock-frequency property
+
+==============================================================
+ IVI3D A33 RESCUE  (kernel 6.18.62-ivi3d-rescue, running from RAM)
+==============================================================
+ eMMC : NOT FOUND
+ SD   : /dev/mmcblk0  data partition mounted rw at /mnt/sd
+
+ READ-ONLY commands : ivi-status  ivi-verify  ivi-image-check  ivi-ums-ro
+ SD-ONLY writes     : ivi-backup  ivi-prep-p7
+ eMMC WRITES        : ivi-restore-part  ivi-restore-full  ivi-fsck-p7
+                      (each asks for a typed confirmation and checks MD5 first)
+ Leave              : ivi-off   (sync + power off; nothing was written unless you ran a write command)
+ Docs               : RESCUE.md on the build zip; 'ivi-help' here
+==============================================================
+ USB  : FEL boot -> starting read-only USB export in the background (log /tmp/ivi-ums.log)
+
+Please press Enter to activate this console. 
+
+==============================================================
+ IVI3D A33 RESCUE  (kernel 6.18.62-ivi3d-rescue, running from RAM)
+==============================================================
+ eMMC : NOT FOUND
+ SD   : /dev/mmcblk0  data partition mounted rw at /mnt/sd
+
+ READ-ONLY commands : ivi-status  ivi-verify  ivi-image-check  ivi-ums-ro
+ SD-ONLY writes     : ivi-backup  ivi-prep-p7
+ eMMC WRITES        : ivi-restore-part  ivi-restore-full  ivi-fsck-p7
+                      (each asks for a typed confirmation and checks MD5 first)
+ Leave              : ivi-off   (sync + power off; nothing was written unless you ran a write command)
+ Docs               : RESCUE.md on the build zip; 'ivi-help' here
+==============================================================
+ivi-rescue# sleep 3; ls /sys/class/udc
+[1;36mmusb-hdrc.2.auto[m
+ivi-rescue# cat /tmp/ivi-ums.log
+[16.57s] ivi-ums-ro: eMMC NOT FOUND: exporting the microSD /dev/mmcblk0 read-only instead (USB-path test only)
+[16.89s] ivi-ums-ro: gadget created: /dev/mmcblk0 lun ro=1 blockdev ro=1
+[16.99s] ivi-ums-ro: bound to UDC musb-hdrc.2.auto: microSD /dev/mmcblk0 visible to the USB host as WRITE-PROTECTED
+ivi-rescue# cat /sys/kernel/config/usb_gadget/ivi/UDC /sys/kernel/config/usb_gad
+get/ivi/functions/mass_storage.0/lun.0/ro; blockdev --getro /dev/mmcblk0
+musb-hdrc.2.auto
+1
+1
+ivi-rescue# (. /usr/lib/ivi/common.sh; confirm_typed TEST) 2>&1; echo RC=$?
+ERROR: a USB export is active; run 'ivi-ums-ro stop' first
+RC=1
+ivi-rescue# while ! grep -q "soft reconnect 1/8" /tmp/ivi-ums.log; do sleep 2; d
+one; echo DONE-WAIT
+DONE-WAIT
+ivi-rescue# ivi-ums-ro status
+file=/dev/mmcblk0 ro=1 UDC=musb-hdrc.2.auto
+state=not attached
+[16.57s] ivi-ums-ro: eMMC NOT FOUND: exporting the microSD /dev/mmcblk0 read-only instead (USB-path test only)
+[16.89s] ivi-ums-ro: gadget created: /dev/mmcblk0 lun ro=1 blockdev ro=1
+[16.99s] ivi-ums-ro: bound to UDC musb-hdrc.2.auto: microSD /dev/mmcblk0 visible to the USB host as WRITE-PROTECTED
+[32.46s] ivi-ums-ro: host has not configured us after 15s (state=not attached); soft reconnect 1/8
+ivi-rescue# ivi-ums-ro stop
+[34.53s] ivi-ums-ro: USB export stopped
+ivi-rescue# ls -d /sys/kernel/config/usb_gadget/ivi 2>&1; echo END
+ls: /sys/kernel/config/usb_gadget/ivi: No such file or directory
+END
+ivi-rescue# 

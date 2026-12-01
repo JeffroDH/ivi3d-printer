@@ -1,8 +1,8 @@
 # Touch-app hook sources (IviHook)
 
 QML overlay used to pack a native-print hook into the stock
-`IVI-Main-Controller` app. These are sources only; packed app binaries
-are not stored here.
+`IVI-Main-Controller` app. These are sources only; the packed builds are in
+[firmware/touchscreen_app/](../../firmware/touchscreen_app/README.md).
 
 | File | Role |
 |---|---|

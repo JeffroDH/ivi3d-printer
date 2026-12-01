@@ -1,0 +1,47 @@
+WARNING: Image format was not specified for 'h3-patch.img' and probing guessed raw.
+         Automatically detecting the format is dangerous for raw images, write operations on block 0 will be restricted.
+         Specify the 'raw' format explicitly to remove the restrictions.
+
+U-Boot SPL 2026.10-ivi3d-rescue-v2-dirty (Nov 10 2026 - 19:27:43 -0600)
+DRAM: 1024 MiB
+Failed to set core voltage! Can't set CPU frequency
+Trying to boot from MMC1
+
+
+U-Boot 2026.10-ivi3d-rescue-v2-dirty (Nov 10 2026 - 19:27:43 -0600) Allwinner Technology
+
+CPU:   Allwinner H3 (SUN8I 0000)
+Model: Xunlong Orange Pi PC
+DRAM:  1 GiB
+Core:  60 devices, 20 uclasses, devicetree: separate
+WDT:   Not starting watchdog@1c20ca0
+MMC:   mmc@1c0f000: 0
+Loading Environment from <NULL>...Loading Environment from <NULL>... OK
+Warning: HDMI PHY init timeout!
+Warning: HDMI PHY init timeout!
+Warning: HDMI PHY init timeout!
+Warning: HDMI PHY init timeout!
+In:    serial
+Out:   serial,vidconsole
+Err:   serial,vidconsole
+[?25h
+[2KHit any key to stop autoboot: 3[2KHit any key to stop autoboot: 2[2KHit any key to stop autoboot: 1[2KHit any key to stop autoboot: 0
+== IVI3D rescue U-Boot (read-only MMC build) ==
+IVI3D rescue: nothing to boot. Staying at the prompt.
+=> printenv preboot bootcmd
+preboot=if test -n "${fel_booted}"; then if test -n "${fel_scriptaddr}"; then echo '(FEL boot) sourcing script from RAM'; source ${fel_scriptaddr}; else echo '(FEL boot, no script) built-in read-only UMS'; mmc list; ums 0 mmc 1 || ums 0 mmc 0; fi; fi
+bootcmd=echo '== IVI3D rescue U-Boot (read-only MMC build) =='; if test -z "${fel_booted}" && test -e mmc 0:1 ivi-rescue.scr; then load mmc 0:1 ${scriptaddr} ivi-rescue.scr && source ${scriptaddr}; fi; echo 'IVI3D rescue: nothing to boot. Staying at the prompt.'
+=> load mmc 0:1 0x43100000 fel-ums.scr; setenv fel_booted 1; setenv fel_scriptaddr 0x43100000; run preboot
+944 bytes read in 3 ms (306.6 KiB/s)
+(FEL boot) sourcing script from RAM
+## Executing script at 43100000
+== IVI3D rescue v2: U-Boot UMS, eMMC exported READ-ONLY over the OTG port. Ctrl-C to stop. ==
+mmc@1c0f000: 0 (SD)
+** Bad device specification mmc 1 **
+Couldn't find partition mmc 1
+!! eMMC (mmc 1) export failed; exporting microSD (mmc 0) read-only as a USB diagnostic
+UMS: LUN 0, dev mmc 0, hwpart 0, sector 0x0, count 0x20000
+Allwinner mUSB OTG (Peripheral)
+|/-\|/-\/-\|/-\/-\|/-\/-\|/-\/-\|/-\/-\|/-\/-\|/-\/-\|/-\/-\|/-\/-\|/-\/-\|/-\/-\|/-\/-\|/-\/-\|/CTRL+C - Operation aborted
+ums ended: staying at the U-Boot prompt
+=> 

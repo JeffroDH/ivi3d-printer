@@ -48,7 +48,7 @@ Recovery, gentlest first. The mechanisms are in [stm32.md](stm32.md#recovery).
 
 ## GD32
 
-Two SWD reads of the 16 KiB flash matched. The image is not published here; the SHA-256 and the listing are in [gd32.md](gd32.md). Option bytes were not read. The listing is not a restore procedure.
+Two SWD reads of the 16 KiB flash matched. The image is [firmware/gd32_dump/](../firmware/gd32_dump/README.md); the SHA-256 and the listing are in [gd32.md](gd32.md). Option bytes were not read. The listing is not a restore procedure.
 
 ## Related
 

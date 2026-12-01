@@ -4,7 +4,7 @@
 
 This is not the Mac/PC bridge in [`../bridge/`](../bridge/README.md). That program runs on a computer and streams jobs over USB serial. This daemon runs on the printer, so Orca Slicer can print and monitor over the LAN with no cable and no computer in the middle.
 
-The current version is **0.1.26-a33** ([CHANGELOG.md](CHANGELOG.md)). Built binaries and install tarballs are not in this folder; build them with `scripts/build.sh`.
+The current version is **0.1.26-a33** ([CHANGELOG.md](CHANGELOG.md)). Built binaries and install tarballs are not in this folder; build them with `scripts/build.sh`. Released builds are in [firmware/ivibridge_releases/](../firmware/ivibridge_releases/README.md).
 
 ## Architecture
 
@@ -172,7 +172,7 @@ Then copy `www/index.html` to `/userapp/ivibridge/www/` (same hash check as abov
 
 ### Touchscreen app with the hook
 
-Starting a job from the network, and every mid-job control (pause, resume, cancel, temperature, speed, flow, fan on/off, Z-offset), is carried out by the QML hook inside the touchscreen app ([native_print.md](../docs/native_print.md)). The daemon alone serves the API and stores files; without the hooked app, a start request is not picked up. The hooked app is `/userapp/app/IVI-Main-Controller` repacked with [rcc_repack](../tools/rcc_repack/README.md) from [tools/ivi_hook/](../tools/ivi_hook/README.md). Packed binaries are not stored in this repository, and the repack always starts from the stock/fansync baseline, never from a previously packed file.
+Starting a job from the network, and every mid-job control (pause, resume, cancel, temperature, speed, flow, fan on/off, Z-offset), is carried out by the QML hook inside the touchscreen app ([native_print.md](../docs/native_print.md)). The daemon alone serves the API and stores files; without the hooked app, a start request is not picked up. The hooked app is `/userapp/app/IVI-Main-Controller` repacked with [rcc_repack](../tools/rcc_repack/README.md) from [tools/ivi_hook/](../tools/ivi_hook/README.md). The packed builds are in [firmware/touchscreen_app/](../firmware/touchscreen_app/README.md), and the repack always starts from the stock/fansync baseline, never from a previously packed file.
 
 Replace the app only while the printer is idle, and keep a copy of whatever is installed first:
 

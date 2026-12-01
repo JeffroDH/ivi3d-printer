@@ -319,7 +319,7 @@ CONFIG_SYS_LITTLE_ENDIAN=y
 #
 # CONFIG_COMPILE_TEST is not set
 # CONFIG_WERROR is not set
-CONFIG_LOCALVERSION="-ivi3d-rescue"
+CONFIG_LOCALVERSION="-ivi3d-rescue-v2"
 # CONFIG_LOCALVERSION_AUTO is not set
 CONFIG_CC_IS_GCC=y
 CONFIG_GCC_VERSION=140200
@@ -461,9 +461,10 @@ CONFIG_ARCH_FIXUP_FDT_MEMORY=y
 # CONFIG_USE_BOOTARGS is not set
 # CONFIG_BOOTARGS_SUBST is not set
 CONFIG_USE_BOOTCOMMAND=y
-CONFIG_BOOTCOMMAND="echo '== IVI3D rescue U-Boot (read-only MMC build) =='; if test -n \"${fel_booted}\" && test -n \"${fel_scriptaddr}\"; then echo '(FEL boot) sourcing script from RAM'; source ${fel_scriptaddr}; fi; if test -e mmc 0:1 ivi-rescue.scr; then load mmc 0:1 ${scriptaddr} ivi-rescue.scr && source ${scriptaddr}; fi; echo 'IVI3D rescue: nothing to boot. Staying at the prompt.'"
+CONFIG_BOOTCOMMAND="echo '== IVI3D rescue U-Boot (read-only MMC build) =='; if test -z \"${fel_booted}\" && test -e mmc 0:1 ivi-rescue.scr; then load mmc 0:1 ${scriptaddr} ivi-rescue.scr && source ${scriptaddr}; fi; echo 'IVI3D rescue: nothing to boot. Staying at the prompt.'"
 CONFIG_USE_PREBOOT=y
-CONFIG_PREBOOT=""
+CONFIG_PREBOOT="if test -n \"${fel_booted}\"; then if test -n \"${fel_scriptaddr}\"; then echo '(FEL boot) sourcing script from RAM'; source ${fel_scriptaddr}; else echo '(FEL boot, no script) built-in read-only UMS'; mmc list; ums 0 mmc 1 || ums 0 mmc 0; fi; fi"
+CONFIG_PREBOOT_DEFINED=y
 CONFIG_DEFAULT_FDT_FILE=""
 # CONFIG_SAVE_PREV_BL_FDT_ADDR is not set
 # CONFIG_SAVE_PREV_BL_INITRAMFS_START_ADDR is not set
@@ -1588,7 +1589,7 @@ CONFIG_USB_MUSB_FIXED_CONFIGDATA=y
 #
 CONFIG_USB_GADGET=y
 # CONFIG_SPL_USB_GADGET is not set
-CONFIG_USB_GADGET_MANUFACTURER="Allwinner Technology"
+CONFIG_USB_GADGET_MANUFACTURER="IVI3D rescue (read-only)"
 CONFIG_USB_GADGET_VENDOR_NUM=0x1f3a
 CONFIG_USB_GADGET_PRODUCT_NUM=0x1010
 # CONFIG_USB_GADGET_DWC2_OTG is not set

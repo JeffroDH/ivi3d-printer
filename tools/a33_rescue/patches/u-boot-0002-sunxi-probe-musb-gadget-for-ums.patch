@@ -1,0 +1,37 @@
+diff --git a/board/sunxi/board.c b/board/sunxi/board.c
+index 3d1afec7..4b4c0686 100644
+--- a/board/sunxi/board.c
++++ b/board/sunxi/board.c
+@@ -49,6 +49,7 @@
+ #include <net.h>
+ #include <spl.h>
+ #include <sy8106a.h>
++#include <usb.h>
+ #include <asm/setup.h>
+ 
+ DECLARE_GLOBAL_DATA_PTR;
+@@ -698,6 +699,24 @@ int g_dnl_board_usb_cable_connected(void)
+ 
+ 	return sun4i_usb_phy_vbus_detect(&phy);
+ }
++
++#if defined(CONFIG_USB_MUSB_GADGET) && !CONFIG_IS_ENABLED(DM_USB_GADGET)
++/*
++ * IVI3D rescue build: with CONFIG_NET (and so CONFIG_USB_ETHER) off, nothing
++ * probes the MUSB gadget controller before 'ums' calls g_dnl_register(), and
++ * 'ums' fails with "Controller uninitialized". Probe it here. Device
++ * (peripheral) mode only: this build has no USB host support at all.
++ */
++int board_usb_init(int index, enum usb_init_type init)
++{
++	struct udevice *dev;
++
++	if (init != USB_INIT_DEVICE)
++		return 0;
++
++	return uclass_get_device(UCLASS_USB_GADGET_GENERIC, index, &dev);
++}
++#endif
+ #endif /* CONFIG_USB_GADGET */
+ 
+ #ifdef CONFIG_SERIAL_TAG

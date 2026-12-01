@@ -1,0 +1,101 @@
+[    0.034698] /cpus/cpu@0 missing clock-frequency property
+[    0.035000] /cpus/cpu@1 missing clock-frequency property
+[    0.035031] /cpus/cpu@2 missing clock-frequency property
+[    0.035053] /cpus/cpu@3 missing clock-frequency property
+[    0.635646] musb-sunxi 1c19000.usb: Invalid or missing 'dr_mode' property
+[    0.635882] musb-sunxi 1c19000.usb: probe with driver musb-sunxi failed with error -22
+
+==============================================================
+ IVI3D A33 RESCUE  (kernel 6.18.62-ivi3d-rescue, running from RAM)
+==============================================================
+ eMMC : NOT FOUND
+ SD   : /dev/mmcblk0  data partition mounted rw at /mnt/sd
+
+ READ-ONLY commands : ivi-status  ivi-verify  ivi-image-check  ivi-ums-ro
+ SD-ONLY writes     : ivi-backup  ivi-prep-p7
+ eMMC WRITES        : ivi-restore-part  ivi-restore-full  ivi-fsck-p7
+                      (each asks for a typed confirmation and checks MD5 first)
+ Leave              : ivi-off   (sync + power off; nothing was written unless you ran a write command)
+ Docs               : RESCUE.md on the build zip; 'ivi-help' here
+==============================================================
+ USB  : FEL boot -> starting read-only USB export in the background (log /tmp/ivi-ums.log)
+
+Please press Enter to activate this console. 
+
+==============================================================
+ IVI3D A33 RESCUE  (kernel 6.18.62-ivi3d-rescue, running from RAM)
+==============================================================
+ eMMC : NOT FOUND
+ SD   : /dev/mmcblk0  data partition mounted rw at /mnt/sd
+
+ READ-ONLY commands : ivi-status  ivi-verify  ivi-image-check  ivi-ums-ro
+ SD-ONLY writes     : ivi-backup  ivi-prep-p7
+ eMMC WRITES        : ivi-restore-part  ivi-restore-full  ivi-fsck-p7
+                      (each asks for a typed confirmation and checks MD5 first)
+ Leave              : ivi-off   (sync + power off; nothing was written unless you ran a write command)
+ Docs               : RESCUE.md on the build zip; 'ivi-help' here
+==============================================================
+ivi-rescue# sleep 3
+ivi-rescue# cat /sys/kernel/config/usb_gadget/ivi/functions/mass_storage.0/lun.0
+/ro /sys/kernel/config/usb_gadget/ivi/functions/mass_storage.0/lun.0/file
+1
+/dev/mmcblk0
+ivi-rescue# blockdev --getro /dev/mmcblk0; blockdev --getro /dev/mmcblk0p1; moun
+tpoint /mnt/sd
+1
+1
+/mnt/sd is not a mountpoint
+ivi-rescue# dd if=/dev/zero of=/dev/mmcblk0 bs=512 count=1 seek=100000 2>&1; ech
+o RC=$?
+dd: error writing '/dev/mmcblk0': Operation not permitted
+1+0 records in
+0+0 records out
+0 bytes (0B) copied, 0.002206 seconds, 0B/s
+RC=1
+ivi-rescue# cat /tmp/ivi-ums.log
+[16.56s] ivi-ums-ro: eMMC NOT FOUND: exporting the microSD /dev/mmcblk0 read-only instead (USB-path test only)
+[16.89s] ivi-ums-ro: gadget created: /dev/mmcblk0 lun ro=1 blockdev ro=1
+[16.99s] ivi-ums-ro: no USB device controller yet (try 1/6, waiting 10s)
+ivi-rescue# cat /sys/kernel/config/usb_gadget/ivi/UDC; echo END
+
+END
+ivi-rescue# while ! grep -q "GAVE UP" /tmp/ivi-ums.log; do sleep 2; done; echo D
+ONE-WAIT
+DONE-WAIT
+ivi-rescue# cat /tmp/ivi-ums.log
+[16.56s] ivi-ums-ro: eMMC NOT FOUND: exporting the microSD /dev/mmcblk0 read-only instead (USB-path test only)
+[16.89s] ivi-ums-ro: gadget created: /dev/mmcblk0 lun ro=1 blockdev ro=1
+[16.99s] ivi-ums-ro: no USB device controller yet (try 1/6, waiting 10s)
+[27.38s] ivi-ums-ro: no USB device controller yet (try 2/6, waiting 10s)
+[37.76s] ivi-ums-ro: no USB device controller yet (try 3/6, waiting 10s)
+[48.12s] ivi-ums-ro: no USB device controller yet (try 4/6, waiting 10s)
+[58.51s] ivi-ums-ro: no USB device controller yet (try 5/6, waiting 10s)
+[68.91s] ivi-ums-ro: no USB device controller yet (try 6/6, waiting 10s)
+[79.28s] ivi-ums-ro: GAVE UP: no USB device controller (OTG) after 6 tries; gadget left configured, not bound
+[    0.000000] Booting Linux on physical CPU 0x0
+[    0.000000] arch_timer: cp15 timer running at 62.50MHz (phys).
+[    0.635646] musb-sunxi 1c19000.usb: Invalid or missing 'dr_mode' property
+[    0.635882] musb-sunxi 1c19000.usb: probe with driver musb-sunxi failed with error -22
+ivi-rescue# ivi-ums-ro stop
+[81.16s] ivi-ums-ro: USB export stopped
+ivi-rescue# ls -d /sys/kernel/config/usb_gadget/ivi 2>&1; echo END
+ls: /sys/kernel/config/usb_gadget/ivi: No such file or directory
+END
+ivi-rescue# dd if=/dev/zero of=/tmp/e.img bs=1M count=8 2>/dev/null; losetup /de
+v/loop0 /tmp/e.img
+ivi-rescue# IVI_TEST_EMMC=loop0 IVI_UDC_TRIES=1 IVI_UDC_WAIT=2 ivi-ums-ro start 
+auto; echo RC=$?
+TEST MODE: IVI_TEST_EMMC=loop0
+[81.68s] ivi-ums-ro: gadget created: /dev/loop0 lun ro=1 blockdev ro=1
+[81.77s] ivi-ums-ro: no USB device controller yet (try 1/1, waiting 2s)
+[83.90s] ivi-ums-ro: GAVE UP: no USB device controller (OTG) after 1 tries; gadget left configured, not bound
+RC=1
+ivi-rescue# cat /sys/kernel/config/usb_gadget/ivi/functions/mass_storage.0/lun.0
+/file /sys/kernel/config/usb_gadget/ivi/functions/mass_storage.0/lun.0/ro; block
+dev --getro /dev/loop0
+/dev/loop0
+1
+1
+ivi-rescue# ivi-ums-ro stop
+[84.19s] ivi-ums-ro: USB export stopped
+ivi-rescue# 

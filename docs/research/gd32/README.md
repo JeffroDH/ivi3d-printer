@@ -1,6 +1,6 @@
 # GD32E230F4 firmware analysis (IVI3D board), offline only
 
-**Input:** a 16384-byte flash image, base 0x08000000. SHA-256 `540f4967976e390a5a1822347a148b332ee3da78329d03e1880c851ab17f0167`. The image is not in this repo. A second read of the same chip was byte-identical. No hardware was touched for this write-up. See [docs/gd32.md](../../gd32.md).
+**Input:** a 16384-byte flash image, base 0x08000000. SHA-256 `540f4967976e390a5a1822347a148b332ee3da78329d03e1880c851ab17f0167`. The image is [firmware/gd32_dump/gd32e230_flash_20261108.bin](../../../firmware/gd32_dump/README.md). A second read of the same chip was byte-identical. No hardware was touched for this write-up. See [docs/gd32.md](../../gd32.md).
 **Method:** a recursive-descent disassembler (Capstone 5.0.9, Thumb/M-class/ARMv8-M) starting from every vector, call target, code-pointer literal and the scatter-load table. Peripheral literals were annotated from register tables parsed out of the GD32E23x User Manual. Instruction bytes not reached this way are only alignment padding (`c046` nop / `0000`) and five unreferenced `b .` stubs. (`binutils-arm-none-eabi` couldn't be installed because apt had no package, so there was no second-disassembler cross-check.)
 
 ## Files

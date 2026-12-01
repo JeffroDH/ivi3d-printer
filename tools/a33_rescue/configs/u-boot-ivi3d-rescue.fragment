@@ -47,6 +47,13 @@ CONFIG_ENV_IS_NOWHERE=y
 CONFIG_CMD_USB_MASS_STORAGE=y
 CONFIG_USB_FUNCTION_MASS_STORAGE=y
 CONFIG_USB_MUSB_GADGET=y
+# The MUSB gadget is probed by patch u-boot-0002 (board_usb_init); without it, and
+# with NET/USB_ETHER off, 'ums' failed with "Controller uninitialized" (v1 bug).
+# No UMS abort on a UART keypress (the debug UART is unconnected and could pick up noise).
+# CONFIG_CMD_UMS_ABORT_KEYED is not set
+CONFIG_USB_GADGET_MANUFACTURER="IVI3D rescue (read-only)"
+CONFIG_USB_GADGET_VENDOR_NUM=0x1f3a
+CONFIG_USB_GADGET_PRODUCT_NUM=0x1010
 
 # No LCD init (IVI panel differs from the SinA33 reference panel).
 # CONFIG_VIDEO is not set
@@ -59,19 +66,30 @@ CONFIG_USB_MUSB_GADGET=y
 # CONFIG_CMD_PXE is not set
 # CONFIG_CMD_DHCP is not set
 
-# Fixed boot command: FEL script in RAM, else ivi-rescue.scr on microSD p1, else prompt.
+# Boot flow (v2):
+#  * FEL boot: PREBOOT runs before the autoboot countdown, so a stray byte on the
+#    unconnected debug UART cannot stop it. It sources the script sunxi-fel passed
+#    (fel-ums.scr / fel-boot.scr). If FEL passed no script, it runs the same
+#    read-only UMS export built in. PREBOOT never runs "usb start": there is no USB
+#    host support in this build (no EHCI/OHCI/MUSB host), so the GL850G hub ->
+#    CH340 -> STM32 side is never powered or enumerated by U-Boot.
+#  * microSD boot: bootcmd loads ivi-rescue.scr from mmc 0:1, else stays at the prompt.
+#    It never scans the eMMC.
 # CONFIG_BOOTSTD_DEFAULTS is not set
 # CONFIG_BOOTSTD_BOOTCOMMAND is not set
 # CONFIG_DISTRO_DEFAULTS is not set
+CONFIG_USE_PREBOOT=y
+CONFIG_PREBOOT="if test -n \"${fel_booted}\"; then if test -n \"${fel_scriptaddr}\"; then echo '(FEL boot) sourcing script from RAM'; source ${fel_scriptaddr}; else echo '(FEL boot, no script) built-in read-only UMS'; mmc list; ums 0 mmc 1 || ums 0 mmc 0; fi; fi"
 CONFIG_USE_BOOTCOMMAND=y
-CONFIG_BOOTCOMMAND="echo '== IVI3D rescue U-Boot (read-only MMC build) =='; if test -n \"${fel_booted}\" && test -n \"${fel_scriptaddr}\"; then echo '(FEL boot) sourcing script from RAM'; source ${fel_scriptaddr}; fi; if test -e mmc 0:1 ivi-rescue.scr; then load mmc 0:1 ${scriptaddr} ivi-rescue.scr && source ${scriptaddr}; fi; echo 'IVI3D rescue: nothing to boot. Staying at the prompt.'"
+CONFIG_BOOTCOMMAND="echo '== IVI3D rescue U-Boot (read-only MMC build) =='; if test -z \"${fel_booted}\" && test -e mmc 0:1 ivi-rescue.scr; then load mmc 0:1 ${scriptaddr} ivi-rescue.scr && source ${scriptaddr}; fi; echo 'IVI3D rescue: nothing to boot. Staying at the prompt.'"
 CONFIG_BOOTDELAY=3
-CONFIG_LOCALVERSION="-ivi3d-rescue"
+CONFIG_LOCALVERSION="-ivi3d-rescue-v2"
 # CONFIG_LOCALVERSION_AUTO is not set
 
 # Never power up / enumerate the USB host side (GL850G hub -> CH340 -> STM32).
-CONFIG_PREBOOT=""
 # CONFIG_USB_KEYBOARD is not set
 # CONFIG_USB_EHCI_HCD is not set
 # CONFIG_USB_OHCI_HCD is not set
+# CONFIG_USB_MUSB_HOST is not set
 # CONFIG_USB_STORAGE is not set
+# CONFIG_CMD_USB is not set

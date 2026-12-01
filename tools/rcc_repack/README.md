@@ -7,8 +7,8 @@ size, and new files can be added.
 Always start from the **fansync / stock baseline** ELF
 (`IVI-Main-Controller.fansync`, sha256
 `eb576ec38cfd28dca01fb704dfaa1dc461fde8bdce6346454abb49eaa37c452c`).
-Do not pass a previously packed output as `--input`. Packed app binaries
-are not stored in this repository.
+Do not pass a previously packed output as `--input`. The baseline and the
+packed builds are in [firmware/touchscreen_app/](../../firmware/touchscreen_app/README.md).
 
 ## Requirements
 

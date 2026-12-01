@@ -4,7 +4,7 @@
  *
  * Based on the mainline sun8i-a33-sinlinx-sina33.dts. Only the parts the
  * rescue system needs are kept: debug UART on PB0/PB1, microSD (mmc0),
- * eMMC (mmc2, 8-bit), the AXP223 PMIC over RSB, and the USB OTG port in
+ * eMMC (mmc2), the AXP223 PMIC over RSB, and the USB OTG port in
  * peripheral mode. Display, audio and the USB host port (GL850G hub ->
  * CH340 -> STM32) are disabled so the rescue system never talks to the
  * motion controller or drives the LCD.
@@ -25,10 +25,105 @@
 	};
 };
 
-/* Stay at the bootloader clock; drop the SinA33 overclock OPPs. */
+/*
+ * Stay at the bootloader clock and voltage (U-Boot SPL: 1008 MHz, DCDC3
+ * 1.20 V = stock boot_clock / dcdc3_vol). v4: CONFIG_CPU_FREQ is off in the
+ * kernel, so nothing scales vdd-cpu; the overclock OPPs are dropped as well.
+ */
 &cpu0_opp_table {
 	/delete-node/ opp-1104000000;
 	/delete-node/ opp-1200000000;
+};
+
+/*
+ * v4 regulator policy (user rule: only stock values; never change the
+ * voltage of the core/DRAM rails). Rails the stock script.bin [power_sply]
+ * sets are pinned min == max == stock value, which is exactly what U-Boot
+ * SPL already programmed (CONFIG_AXP_*_VOLT), so the regulator core finds
+ * them in range and writes nothing. Rails the stock config does not set
+ * (aldo1, dc5ldo) lose their voltage range so Linux can never set them.
+ * DLDO1-4 / ELDO1-3 / DC1SW / LDO_IO0/1 / drivevbus carry no constraints
+ * and no consumers here, and regulator_ignore_unused keeps Linux from
+ * switching anything off.
+ */
+&reg_dcdc1 {	/* stock dcdc1_vol = 3000; sdc_power_supply = "axp22_dcdc1" (SD + eMMC) */
+	regulator-min-microvolt = <3000000>;
+	regulator-max-microvolt = <3000000>;
+};
+
+&reg_dcdc2 {	/* stock dcdc2_vol = 1100 (vdd-sys), pinned: never changed */
+	regulator-min-microvolt = <1100000>;
+	regulator-max-microvolt = <1100000>;
+};
+
+&reg_dcdc3 {	/* stock dcdc3_vol = 1200 (vdd-cpu), pinned: never changed */
+	regulator-min-microvolt = <1200000>;
+	regulator-max-microvolt = <1200000>;
+};
+
+&reg_dcdc5 {	/* stock dcdc5_vol = 1500 (vcc-dram), pinned: never changed */
+	regulator-min-microvolt = <1500000>;
+	regulator-max-microvolt = <1500000>;
+};
+
+&reg_aldo2 {	/* stock aldo2_vol = 2500 */
+	regulator-min-microvolt = <2500000>;
+	regulator-max-microvolt = <2500000>;
+};
+
+&reg_aldo3 {	/* stock aldo3_vol = 3000 */
+	regulator-min-microvolt = <3000000>;
+	regulator-max-microvolt = <3000000>;
+};
+
+&reg_aldo1 {	/* not set by stock: Linux must not set it (U-Boot SPL leaves it at 3.0 V) */
+	/delete-property/ regulator-min-microvolt;
+	/delete-property/ regulator-max-microvolt;
+};
+
+&reg_dc5ldo {	/* not set by stock: Linux must not set it */
+	/delete-property/ regulator-min-microvolt;
+	/delete-property/ regulator-max-microvolt;
+};
+
+/*
+ * eMMC (SDC2), v4a, from the stock script.bin [mmc2_para]:
+ *   sdc_buswidth = 8, PC5/PC6/PC8-PC15 + sdc_emmc_rst PC16, all <3><1><2>
+ *   (function 3, pull-up, drive level 2 = 30 mA), sdc_power_supply =
+ *   "axp22_dcdc1" (3.0 V), sdc_regulator = "none" + sdc_isio = 0 (no
+ *   separate IO rail, 3.x V signalling), sdc_detmode = 3 (always present),
+ *   no sdc_ddrmode (SDR only), no sdc_f_max (stock default 50 MHz, but run
+ *   by the stock kernel in new-timing mode with sample delays calibrated
+ *   by boot0/U-Boot that mainline cannot reuse).
+ * Mainline SinA33 differs in: 40 mA drive, DDR52 allowed, 52 MHz with the
+ * fixed A20 phase table. v4a: stock drive/pull, SDR only (kernel patch
+ * linux-0001 honours ivi3d,no-mmc-ddr), 25 MHz (the 25 MHz phase entry),
+ * 8-bit with the core's automatic fallback to 4/1-bit. PC16 is the
+ * controller's own RST_n function in stock (not a GPIO), so there is no
+ * mmc-pwrseq-emmc; cap-mmc-hw-reset keeps the controller pulse. No vqmmc.
+ */
+&mmc2_8bit_pins {
+	drive-strength = <30>;	/* stock level 2; SinA33 raised it to 40 for DDR */
+	bias-pull-up;		/* stock pull 1 */
+};
+
+&mmc2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&mmc2_8bit_pins>;
+	vmmc-supply = <&reg_dcdc1>;
+	/delete-property/ vqmmc-supply;
+	/delete-property/ mmc-pwrseq;
+	bus-width = <8>;
+	max-frequency = <25000000>;
+	non-removable;
+	cap-mmc-hw-reset;
+	no-sd;
+	no-sdio;
+	/delete-property/ mmc-ddr-1_8v;
+	/delete-property/ mmc-ddr-3_3v;
+	/delete-property/ mmc-hs200-1_8v;
+	ivi3d,no-mmc-ddr;
+	status = "okay";
 };
 
 &codec   { status = "disabled"; };
@@ -39,6 +134,24 @@
 &ehci0   { status = "disabled"; };
 &ohci0   { status = "disabled"; };
 
+/*
+ * USB0 (micro-USB, A33 OTG/FEL port): peripheral only. No ID or VBUS detect
+ * GPIO and no AXP VBUS power-supply reference, so the PHY falls back to
+ * "ID high, VBUS present" and the AXP223 cannot hold the port out of
+ * peripheral mode. USB1 host side (GL850G hub -> CH340 -> STM32): EHCI/OHCI
+ * disabled (and not built), no VBUS supply.
+ */
+&usb_otg {
+	dr_mode = "peripheral";
+	/* keep "extcon = <&usbphy 0>": the Linux sunxi MUSB glue refuses to probe without it */
+	status = "okay";
+};
+
 &usbphy {
+	/delete-property/ usb0_id_det-gpios;
+	/delete-property/ usb0_vbus_det-gpios;
+	/delete-property/ usb0_vbus_power-supply;
+	/delete-property/ usb0_vbus-supply;
 	/delete-property/ usb1_vbus-supply;
+	status = "okay";
 };

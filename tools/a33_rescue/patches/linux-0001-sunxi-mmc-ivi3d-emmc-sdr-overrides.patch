@@ -1,0 +1,74 @@
+--- a/drivers/mmc/host/sunxi-mmc.c
++++ b/drivers/mmc/host/sunxi-mmc.c
+@@ -36,6 +36,27 @@
+ #include <linux/scatterlist.h>
+ #include <linux/slab.h>
+ #include <linux/spinlock.h>
++#include <linux/moduleparam.h>
++
++/*
++ * IVI3D rescue: runtime overrides for the eMMC host only (the node carrying
++ * "ivi3d,no-mmc-ddr"). 0 = keep the DT value. Writable in
++ * /sys/module/sunxi_mmc/parameters/ so the rescue initramfs can unbind,
++ * change them and re-bind the controller to retry eMMC init without
++ * another FEL upload. Nothing here can enable a write path.
++ */
++static unsigned int ivi3d_max_freq;
++module_param(ivi3d_max_freq, uint, 0644);
++MODULE_PARM_DESC(ivi3d_max_freq, "IVI3D eMMC: max bus clock in Hz (0 = DT)");
++static unsigned int ivi3d_bus_width;
++module_param(ivi3d_bus_width, uint, 0644);
++MODULE_PARM_DESC(ivi3d_bus_width, "IVI3D eMMC: bus width 1/4/8 (0 = DT)");
++static bool ivi3d_no_hs;
++module_param(ivi3d_no_hs, bool, 0644);
++MODULE_PARM_DESC(ivi3d_no_hs, "IVI3D eMMC: legacy timing only (no CMD6 HS switch)");
++static bool ivi3d_no_hw_reset;
++module_param(ivi3d_no_hw_reset, bool, 0644);
++MODULE_PARM_DESC(ivi3d_no_hw_reset, "IVI3D eMMC: do not pulse RST_n");
+ 
+ /* register offset definitions */
+ #define SDXC_REG_GCTRL	(0x00) /* SMC Global Control Register */
+@@ -1457,6 +1478,43 @@
+ 	/* TODO: This driver doesn't support HS400 mode yet */
+ 	mmc->caps2 &= ~MMC_CAP2_HS400;
+ 
++	/*
++	 * IVI3D rescue: the stock firmware runs this board's eMMC in SDR only
++	 * (script.bin mmc2_para has no sdc_ddrmode). The DDR caps added above
++	 * cannot be removed from DT, so honour a board property that strips
++	 * them, plus the runtime overrides declared at the top of this file.
++	 */
++	if (of_property_read_bool(pdev->dev.of_node, "ivi3d,no-mmc-ddr")) {
++		mmc->caps &= ~(MMC_CAP_3_3V_DDR | MMC_CAP_1_8V_DDR |
++			       MMC_CAP_1_2V_DDR | MMC_CAP_UHS);
++		mmc->caps2 &= ~(MMC_CAP2_HS200 | MMC_CAP2_HS400);
++		if (of_property_read_bool(pdev->dev.of_node, "ivi3d,no-mmc-hs"))
++			ivi3d_no_hs = true;
++		if (ivi3d_max_freq >= 400000 && ivi3d_max_freq <= 52000000)
++			mmc->f_max = ivi3d_max_freq;
++		if (ivi3d_bus_width == 1 || ivi3d_bus_width == 4 ||
++		    ivi3d_bus_width == 8) {
++			mmc->caps &= ~(MMC_CAP_4_BIT_DATA | MMC_CAP_8_BIT_DATA);
++			if (ivi3d_bus_width == 8)
++				mmc->caps |= MMC_CAP_8_BIT_DATA |
++					     MMC_CAP_4_BIT_DATA;
++			else if (ivi3d_bus_width == 4)
++				mmc->caps |= MMC_CAP_4_BIT_DATA;
++		}
++		if (ivi3d_no_hs)
++			mmc->caps &= ~(MMC_CAP_MMC_HIGHSPEED |
++				       MMC_CAP_SD_HIGHSPEED);
++		if (ivi3d_no_hw_reset)
++			mmc->caps &= ~MMC_CAP_HW_RESET;
++		dev_info(&pdev->dev,
++			 "ivi3d: eMMC SDR only: f_max=%u bus=%s hs=%s hw_reset=%s\n",
++			 mmc->f_max,
++			 (mmc->caps & MMC_CAP_8_BIT_DATA) ? "8" :
++			 (mmc->caps & MMC_CAP_4_BIT_DATA) ? "4" : "1",
++			 (mmc->caps & MMC_CAP_MMC_HIGHSPEED) ? "on" : "off",
++			 (mmc->caps & MMC_CAP_HW_RESET) ? "on" : "off");
++	}
++
+ 	ret = sunxi_mmc_init_host(host);
+ 	if (ret)
+ 		goto error_free_dma;

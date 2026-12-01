@@ -13,3 +13,12 @@ macros.json
 # 64 MiB rescue card image. Its sha256 stays in tools/a33_rescue/out/SHA256SUMS.
 # Rebuild with tools/a33_rescue/sdcard/make-sdcard-image.sh (see BUILD.md).
 tools/a33_rescue/out/ivi-rescue-sd-64M.img
+
+# never commit: chip UIDs, packet and camera captures, eMMC/live images
+*_uid_PRIVATE.bin
+*.pcap
+*.pcapng
+*.mjpeg
+*.mjpg
+*emmc*.img
+*emmc*.zip

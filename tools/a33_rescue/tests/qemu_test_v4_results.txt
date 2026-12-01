@@ -1,0 +1,26 @@
+PASS init: SD detected+mounted
+PASS lock: whole+p7 ro
+PASS ro blocks writes to p7
+PASS ro blocks writes to whole disk
+PASS verify: user area MATCH
+PASS image-check md5 match
+PASS image-check layout identical
+PASS image-check p7 needs recovery
+PASS refuse p7 raw (journal)
+PASS wrong phrase aborts
+PASS still ro after abort
+PASS p6 restore VERIFIED
+PASS relocked after p6 restore
+PASS prep-p7 ok
+PASS p7 restore VERIFIED
+PASS restored p7 journal clean
+PASS full restore VERIFIED
+PASS verify after full restore MATCH
+PASS fsck-p7 ran
+PASS p7 clean after fsck
+PASS backup verified
+PASS backup files
+PASS non-tty refused
+PASS p5 refused
+SUMMARY 24 / 24
+RC 0

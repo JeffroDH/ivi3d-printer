@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: GPL-2.0+
+/*
+ * IVI3D rescue: U-Boot-only additions to the SinA33 DT used by the rescue
+ * U-Boot (copied to arch/arm/dts/ by build/build-all.sh). U-Boot picks the
+ * first matching *-u-boot.dtsi, so the generic sunxi one is included here
+ * (binman layout, mmc0 = SD, mmc1 = eMMC aliases).
+ *
+ * USB0 (micro-USB OTG): peripheral only; no ID/VBUS detect GPIOs, no VBUS
+ * supply, so nothing can switch it to host or drive VBUS. USB1 host side
+ * (GL850G hub -> CH340 -> STM32): controllers disabled and no VBUS supply.
+ *
+ * v4 eMMC (mmc2), matching the stock U-Boot/boot0 ("4bit 50MHz SDR" on the
+ * UART log, card2_boot_para card_line = 4) but at 25 MHz: 4-bit, stock
+ * 30 mA drive with pull-up, SDR (U-Boot's sunxi driver has no DDR). Read
+ * only as before: CONFIG_MMC_WRITE is off and UMS is forced read-only.
+ */
+#include "sunxi-u-boot.dtsi"
+
+&usb_otg {
+	dr_mode = "peripheral";
+	/delete-property/ extcon;
+};
+
+&usbphy {
+	/delete-property/ usb0_id_det-gpios;
+	/delete-property/ usb0_vbus_det-gpios;
+	/delete-property/ usb0_vbus_power-supply;
+	/delete-property/ usb0_vbus-supply;
+	/delete-property/ usb1_vbus-supply;
+};
+
+&ehci0 { status = "disabled"; };
+&ohci0 { status = "disabled"; };
+
+&mmc2_8bit_pins {
+	drive-strength = <30>;
+	bias-pull-up;
+};
+
+&mmc2 {
+	bus-width = <4>;
+	max-frequency = <25000000>;
+	/delete-property/ mmc-ddr-1_8v;
+	/delete-property/ mmc-ddr-3_3v;
+	/delete-property/ mmc-hs200-1_8v;
+};

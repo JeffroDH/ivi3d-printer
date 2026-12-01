@@ -11,8 +11,8 @@
 | [stm32/thumbdis.py](stm32/thumbdis.py) | Offline Thumb disassembly of a raw image. Needs the `capstone` module |
 | [stm32/bldis.py](stm32/bldis.py), [stm32/blq.py](stm32/blq.py) | Bootloader listings and one decompiled function plus its literals. Offline |
 | [a33/](a33/README.md) | `fb2png.py` (raw framebuffer to PNG) and `ivitap.sh` / `ivitap.c` (BusyBox and C tap helpers) |
-| [a33_rescue/](a33_rescue/README.md) | A33 FEL and microSD rescue kit. FEL plus a RAM boot writes nothing. Emulation-tested only; it has not been run on this board and its hardware checklist is open. The 64 MiB card image is not committed |
-| [rcc_repack/](rcc_repack/README.md) | Relocate the IVI-Main-Controller QML resource tree so patches can be any size. Sources only; packed app binaries are not stored here |
+| [a33_rescue/](a33_rescue/README.md) | A33 FEL and microSD rescue kit. FEL plus a RAM boot writes nothing. FEL, SPL, U-Boot and the Linux RAM boot have run on the board; eMMC access is not verified yet. Built binaries in `out/`; the 64 MiB card image is not in the repo |
+| [rcc_repack/](rcc_repack/README.md) | Relocate the IVI-Main-Controller QML resource tree so patches can be any size. Sources only; the packed builds are in [../firmware/touchscreen_app/](../firmware/touchscreen_app/README.md) |
 | [ivi_hook/](ivi_hook/README.md) | QML overlay for the touchscreen app: IviHook.qml (native job start and mid-job controls for ivibridge), the stock main window that declares it, the in-print Adjust page, the progress ring, and the Status page. Used with the rcc packer |
 | [app_patches/](app_patches/README.md) | Touchscreen app builds (reference checksums) and `no_second_stop.py`, the 4-byte patch that removes the duplicate `M2411 S3` at job end |
 | [command_map/](command_map/README.md) | Regenerators for [docs/data/stm32_app_commands.csv](../docs/data/stm32_app_commands.csv) |

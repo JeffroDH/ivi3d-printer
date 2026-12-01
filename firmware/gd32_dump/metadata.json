@@ -1,0 +1,37 @@
+{
+  "timestamp": "2026-11-08T16:02:36.011970-06:00",
+  "context": "User adjusted unreliable GND connection; cause unproven",
+  "method": "Native mem_ap100kHz, explicit synchronized AP TAR per scalar word, no reset assertion/halt/CPUtarget; inherited CPUID read/SRST release",
+  "sessions": [
+    {
+      "command_argv": [
+        "openocd",
+        "-f",
+        "<capture-dir>/capture1.cfg"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 12.290301,
+      "word_count": 4096,
+      "validated_complete": true,
+      "file": "<capture-dir>/capture1.bin",
+      "size": 16384,
+      "sha256": "540f4967976e390a5a1822347a148b332ee3da78329d03e1880c851ab17f0167"
+    },
+    {
+      "command_argv": [
+        "openocd",
+        "-f",
+        "<capture-dir>/capture2.cfg"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 12.187437625000001,
+      "word_count": 4096,
+      "validated_complete": true,
+      "file": "<capture-dir>/capture2.bin",
+      "size": 16384,
+      "sha256": "540f4967976e390a5a1822347a148b332ee3da78329d03e1880c851ab17f0167"
+    }
+  ],
+  "byte_identical": true,
+  "differing_bytes": 0
+}

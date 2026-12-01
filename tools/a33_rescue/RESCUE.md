@@ -1,6 +1,9 @@
 # IVI3D A33 touchscreen board: rescue runbook
 
-Kit built 2026-11-10 (America/Chicago). **Nothing in this kit has been run on the IVI board.**
+Kit built 2026-11-10 (America/Chicago).
+**Verified on the IVI board (2026-11-10):** the FEL-entry card is taken, the micro-USB is the A33 FEL/OTG port,
+`sunxi-fel version` reports A33 (soc 0x1667), and the mainline SPL initialises DRAM and starts U-Boot from RAM.
+The Linux RAM boot (§1.4) also ran and exported the microSD read-only over USB, but the eMMC did not initialise under the mainline DT (`error -110`); the v4a/v4b DT variants at the end of this page target that. **Not yet verified:** eMMC access from Linux, an eMMC USB export, and U-Boot `ums` enumerating on the Mac (it has not so far).
 Every step that touches the board is a separate decision. Do them one at a time, and stop
 at the first thing that doesn't match what this page says to expect.
 
@@ -72,6 +75,20 @@ fel/fel-ramboot.sh
   - Kernel messages, then the `IVI3D A33 RESCUE` banner with `eMMC : /dev/mmcblk1 -> READ-ONLY`.
 - Press Enter to get the `ivi-rescue#` prompt.
 - **If SPL hangs after the DRAM line** (wrong DRAM settings), nothing has been written. Power off.
+- **Automatic read-only USB export, no console needed.** With `ivi.boot=fel` (set by `fel-boot.scr`), after the
+  eMMC is set read-only, `ivi-ums-ro start auto` runs in the background:
+  - it exports the eMMC (`lun ro=1`, block device ro) as USB device `1d6b:0104`, "IVI3D rescue" / "eMMC read-only";
+  - if no eMMC is found, it unmounts the microSD and exports **that** read-only instead ("microSD read-only"), only to
+    show that USB works. `image-emmc-macos.sh` refuses it by size;
+  - it waits for the USB controller (6 × 10 s), then for the Mac to configure the device, soft-reconnecting every 15 s
+    (8 times) if it doesn't (this also clears a stale FEL entry on the Mac);
+  - log: `/tmp/ivi-ums.log`. While the eMMC is exported, the microSD stays mounted and gets copies of the log and
+    `dmesg` in `ivi-rescue-logs/` (W1, card only). Read them on the Mac afterwards when there is no UART;
+  - eMMC write commands refuse to run while an export is active (`ivi-ums-ro stop` first). Add `ivi.ums=off` to the
+    kernel command line to disable the auto export.
+- **Timeline:** the FEL upload of kernel and initramfs takes a while (progress bar). Expect the USB disk about
+  20–40 s after `sunxi-fel` returns (U-Boot, kernel boot, up to 15 s waiting for the eMMC).
+- Image it as in §1.7 (`diskutil list`, then `fel/image-emmc-macos.sh diskN`).
 
 ### 1.5 Look around (R0)
 ```
@@ -90,11 +107,19 @@ ivi-verify --parts
 ### 1.7 Image the eMMC to the Mac instead (R1, writes a file on the Mac)
 ```
 fel/fel-ums.sh                       # board: U-Boot exports eMMC write-protected
-diskutil list                        # find the ~3.96 GB external disk, e.g. disk6
-fel/image-emmc-macos.sh disk6        # refuses any disk that isn't exactly 3,959,422,976 bytes
+diskutil list                        # find the ~3.96 GB external disk, diskN
+fel/image-emmc-macos.sh diskN        # refuses any disk that isn't exactly 3,959,422,976 bytes
 ```
 - macOS may auto-mount p1 and p2 read-only. The script unmounts them before reading.
-- Press Ctrl-C on the UART to stop UMS, then power off.
+- Press Ctrl-C on the UART to stop UMS, then power off. Without a UART, just power off and pull the card.
+- **What to expect:** about 3–5 s after `sunxi-fel` returns, a USB device `1f3a:1010` from
+  "IVI3D rescue (read-only)" appears (`system_profiler SPUSBDataType`), then a disk in `diskutil list`.
+  - **~3.96 GB (3,959,422,976 bytes):** the eMMC user area. Image it.
+  - **The size of the FEL-entry microSD (e.g. ~7.9 GB for an 8 GB card):** USB works but U-Boot could not open
+    the eMMC, so it exported the microSD read-only as a diagnostic. `image-emmc-macos.sh` refuses it.
+  - **A `1f3a:1010` device but no disk:** the gadget is up but the export failed; needs the UART log.
+  - **Nothing:** this is what the board has shown so far for U-Boot `ums`; use the Linux export (§1.4) or the UART.
+- Only the user area is exported. boot0/boot1 are imaged from the rescue Linux system (§1.5/1.6).
 
 ### 1.8 Make a rescue microSD (W1, card only)
 On the Mac: `fel/make-sdcard-macos.sh diskN`.
@@ -216,17 +241,32 @@ The micro-USB to A33 USB0 (OTG) wiring is **[U]**. The stock system had the OTG 
 
 ---
 
-## Must be verified on hardware (each its own authorised step; none done)
+## Must be verified on hardware (each its own authorised step)
 
-1. **FEL entry:** the button or pad location, or whether the FEL-entry card is taken.
-2. **micro-USB = USB0/OTG:** the Mac sees 1f3a:efe8 in FEL.
-3. **`sunxi-fel version` reports A33 (soc 0x1667).**
-4. **Mainline SPL DRAM init** works with the stock values used here: DDR3 at 408 MHz, ZQ 0x3bbb (15291), ODT on, DCDC5 1.5 V. **The stock `dram_tpr*` timings are not used by mainline**, and that is the most likely place for a failure (a hang right after the SPL banner, no writes).
+1. **FEL entry:** **[V] 2026-11-10** the FEL-entry card (`fel-sdboot.sunxi` at 8 KiB) is taken. The button or pad location is still unknown.
+2. **micro-USB = USB0/OTG:** **[V] 2026-11-10** the Mac sees 1f3a:efe8 in FEL.
+3. **[V] 2026-11-10 `sunxi-fel version` reports A33 (soc 0x1667).**
+4. **[V] 2026-11-10 (FEL load):** **Mainline SPL DRAM init** works with the stock values used here: DDR3 at 408 MHz, ZQ 0x3bbb (15291), ODT on, DCDC5 1.5 V. **The stock `dram_tpr*` timings are not used by mainline**, and that is the most likely place for a failure (a hang right after the SPL banner, no writes).
 5. **PMIC voltages** match the stock `[power_sply]`: DCDC1 3.0 V, DCDC2 1.1 V, DCDC3 1.2 V, DCDC5 1.5 V, ALDO2 2.5 V, ALDO3 3.0 V. ALDO1 is set to 3.0 V, the A33 reference "vcc-io" value; the stock file doesn't list it.
 6. **The debug UART shows SPL and U-Boot output** on the same PB0/PB1 pads (mainline uart0 function).
 7. **The BootROM tries the microSD before the eMMC on this board,** and the slot is wired to SDC0.
 8. **U-Boot device numbering:** `mmc list` should show `mmc@1c0f000` (SD) as 0 and `mmc@1c11000` (eMMC) as 1. `fel-ums.scr` and `ivi-rescue.scr` assume this. A mismatch is read-only either way.
 9. **Linux sees the eMMC as `mmcblk1`** with 7,733,248 sectors, and p1/p2/p5/p6/p7 at the backup's offsets. `ivi-image-check` compares them.
 10. **`ivi-status` reads EXT_CSD PARTITION_CONFIG.** Record it.
-11. **The OTG gadget enumerates in peripheral mode** for `ivi-ums-ro` and U-Boot `ums`. VBUS detection uses the SinA33 DT defaults, not the stock `axp_ctrl`/PH8 ID settings.
+11. **The OTG gadget enumerates in peripheral mode** for `ivi-ums-ro` and U-Boot `ums`. **[V] 2026-11-10** the Linux gadget exported the microSD. U-Boot `ums` has not enumerated on the Mac yet. Without patch 0002 the MUSB controller is never probed (`Controller uninitialized`); with it, U-Boot forces ID = device and VBUS valid in the PHY, so it does not depend on the stock `axp_ctrl`/PH8 ID/VBUS detection, and the U-Boot DT drops all USB0 ID/VBUS GPIOs and supplies.
 12. **`ivi-off` powers off through the AXP223.** If not, unplug.
+
+## eMMC variants (v4a default, v4b)
+
+With the plain mainline DT the board booted Linux and exported the microSD, but the eMMC failed with `mmc1: error -110 whilst initialising MMC card`. The card answers CMD1, so it is powered; the timeout comes after CMD1, most likely in the CMD6 bus-width switch once the clock goes to 52 MHz with the fixed mainline phase table. Both variants below are built and untested on the board.
+
+- **Stock evidence** (script.bin `[mmc2_para]`, see [firmware/a33/script.fex](../../firmware/a33/script.fex)): 8-bit PC5/6/8-15 + RST_n PC16, all `<3><1><2>` (func 3, pull-up, 30 mA); `sdc_power_supply` axp22_dcdc1 (3.0 V); `sdc_regulator` none, `sdc_isio` 0 (3.x V IO, no vqmmc); detmode 3; no `sdc_ddrmode`; no `sdc_f_max` (50 MHz default, new-timing mode with calibrated delays). boot0/U-Boot: 4-bit 50 MHz SDR. No reset GPIO (PC16 is the controller RST function).
+- **Linux DT v4a** (`sun8i-a33-ivi3d-rescue.dtb`, default): 30 mA + pull-up, 8-bit with automatic fallback, 25 MHz, SDR only, no-sd/no-sdio, cap-mmc-hw-reset, vmmc DCDC1, no vqmmc/pwrseq.
+- **Linux DT v4b** (`sun8i-a33-ivi3d-rescue-v4b.dtb` + `fel-boot-v4b.scr`): the 4-bit stock boot pins, 10 MHz, legacy timing (no HS switch), no RST_n pulse.
+- **Kernel patch linux-0001:** sunxi-mmc honours `ivi3d,no-mmc-ddr` / `ivi3d,no-mmc-hs` and the runtime parameters `sunxi_mmc.ivi3d_{max_freq,bus_width,no_hs,no_hw_reset}`.
+- **Initramfs:** if there is no eMMC after 15 s, it re-probes the controller (unbind/bind) at R1 4-bit/25 MHz, R2 4-bit/10 MHz legacy, R3 1-bit/10 MHz, R4 1-bit/400 kHz (diagnostic only, too slow to image). `ivi.emmc.retry=off` disables this. mmc trace events run from boot; `ivi-emmc.log`, `mmc-trace.txt`, `cmdline.txt` and `dmesg.txt` are copied to `ivi-rescue-logs/` on the microSD.
+- **Regulators:** DCDC1/2/3/5 and ALDO2/3 are pinned min == max == stock (the U-Boot SPL values, no write). ALDO1 and DC5LDO, which stock does not set, have no voltage range, so Linux cannot set them. `CONFIG_CPU_FREQ` is off so cpufreq-dt cannot move DCDC3. The build audits enforce all of this.
+- **U-Boot DT:** eMMC 4-bit, 25 MHz, 30 mA (still read-only). The default U-Boot is this build. `u-boot-sunxi-with-spl-v3.bin` is the earlier build that has reached the U-Boot prompt on the board; `IVI_UBOOT=u-boot-sunxi-with-spl-v3.bin` selects it.
+- **fel-ramboot.sh:** `IVI_VARIANT=v4a|v4b`, `IVI_UBOOT=`.
+
+On the Mac: `echo y | fel/fel-ramboot.sh` (v4a) or `IVI_VARIANT=v4b` in front of it (v4b), with `SUNXI_FEL` set as in §1.1. Power-cycle into FEL between tries.

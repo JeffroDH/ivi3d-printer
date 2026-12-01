@@ -1,0 +1,20 @@
+PASS fel: auto export announced at boot
+PASS fel: configfs LUN ro=1
+PASS fel: microSD exported when no eMMC
+PASS fel: microSD blockdev ro (disk+p1)
+PASS fel: microSD unmounted before export
+PASS fel: write to exported microSD refused
+PASS fel: log says eMMC NOT FOUND -> microSD
+PASS fel: UDC retry loop logged
+PASS fel: not bound without a UDC
+PASS fel: gives up cleanly after 6 tries
+PASS stop removes the gadget
+PASS emmc: no UDC -> exit 1 (GAVE UP)
+PASS emmc: LUN = eMMC stand-in, ro=1, blockdev ro
+PASS periph: MUSB probed, UDC present
+PASS periph: gadget bound to the UDC automatically
+PASS periph: bound LUN ro=1 and blockdev ro
+PASS periph: eMMC write confirmations refused while exporting
+PASS periph: no host -> soft reconnect logged, still bound
+PASS periph: stop unbinds and removes the gadget
+19/19 passed

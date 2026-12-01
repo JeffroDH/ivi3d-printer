@@ -1,6 +1,6 @@
 # Touchscreen app builds and the end-of-job patch
 
-The touchscreen app is `/userapp/app/IVI-Main-Controller` (ARM EABI5, Qt 5.9.6, not stripped). Three layers are applied to the stock/fansync baseline. Packed binaries are not stored in this repository; each layer is reproducible from the sources here.
+The touchscreen app is `/userapp/app/IVI-Main-Controller` (ARM EABI5, Qt 5.9.6, not stripped). Three layers are applied to the stock/fansync baseline. Each layer is reproducible from the sources here; the reference builds, including the baseline, are in [firmware/touchscreen_app/](../../firmware/touchscreen_app/README.md).
 
 | Layer | Source | What it does |
 |---|---|---|

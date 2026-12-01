@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * IVI3D A33 rescue DT, variant v4b (conservative eMMC). Identical to
+ * sun8i-a33-ivi3d-rescue.dts (v4a) except for the eMMC host:
+ *   4-bit on the stock boot0/U-Boot pins (card2_boot_para card_line = 4:
+ *   PC5, PC6, PC8-PC11, plus RST_n PC16), 10 MHz, legacy timing (no CMD6
+ *   high-speed switch), no RST_n pulse. Same 30 mA / pull-up, same DCDC1.
+ * Pick it with IVI_VARIANT=v4b in fel/fel-ramboot.sh.
+ */
+#include "sun8i-a33-ivi3d-rescue.dts"
+
+/ {
+	model = "IVI3D A33 rescue (SinA33-based DT, eMMC v4b)";
+};
+
+&pio {
+	mmc2_4bit_rst_pins: mmc2-4bit-rst-pins {
+		pins = "PC5", "PC6", "PC8", "PC9", "PC10", "PC11", "PC16";
+		function = "mmc2";
+		drive-strength = <30>;
+		bias-pull-up;
+	};
+};
+
+&mmc2 {
+	pinctrl-0 = <&mmc2_4bit_rst_pins>;
+	bus-width = <4>;
+	max-frequency = <10000000>;
+	/delete-property/ cap-mmc-hw-reset;
+	ivi3d,no-mmc-hs;
+};

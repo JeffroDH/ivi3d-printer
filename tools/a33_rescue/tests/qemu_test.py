@@ -53,8 +53,11 @@ out=run('dumpe2fs -h /dev/loop0p7 2>/dev/null | grep features'); check('restored
 # full restore after corrupting the whole fake eMMC
 run('blockdev --setrw /dev/loop0; dd if=/dev/urandom of=/dev/loop0 bs=1M count=8 conv=fsync; blockdev --setro /dev/loop0')
 c.sendline('ivi-restore-full /mnt/sd/bk/mmcblk0.img')
-c.expect(r'type exactly:\s+(NO CURRENT BACKUP)'); c.expect_exact('> '); c.sendline('NO CURRENT BACKUP')
-c.expect(r'type exactly:\s+(RESTORE FULL EMMC [0-9a-f]{8})'); phrase=c.match.group(1); c.expect_exact('> '); c.sendline(phrase); c.expect_exact(PR, timeout=600); out=c.before
+# The NO CURRENT BACKUP prompt only appears when the test SD has no recent ivi-backup (fresh sd.img).
+if c.expect([r'type exactly:\s+(NO CURRENT BACKUP)', r'type exactly:\s+(RESTORE FULL EMMC [0-9a-f]{8})']) == 0:
+    c.expect_exact('> '); c.sendline('NO CURRENT BACKUP')
+    c.expect(r'type exactly:\s+(RESTORE FULL EMMC [0-9a-f]{8})')
+phrase=c.match.group(1); c.expect_exact('> '); c.sendline(phrase); c.expect_exact(PR, timeout=600); out=c.before
 check('full restore VERIFIED', 'VERIFIED: eMMC user area' in out)
 out=run('ivi-verify'); check('verify after full restore MATCH', 'MATCH backup (eMMC' in out)
 # fsck p7 (journal replay on the restored raw p7)

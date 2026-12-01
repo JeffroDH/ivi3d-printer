@@ -86,6 +86,7 @@ file_bytes() { stat -c %s "$1" 2>/dev/null || wc -c < "$1"; }
 # Typed confirmation. The phrase must be typed exactly; anything else aborts.
 confirm_typed() {
 	phrase="$1"
+	[ -s /sys/kernel/config/usb_gadget/ivi/UDC ] && die "a USB export is active; run 'ivi-ums-ro stop' first"
 	[ -t 0 ] || die "refusing: no interactive terminal for confirmation"
 	echo
 	echo "To continue, type exactly:   $phrase"
