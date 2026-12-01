@@ -21,6 +21,8 @@ Confidence tags used throughout: **[V]** read in firmware, a boot log, or a live
 | [a33.md](a33.md) | Touchscreen board: Qt app, touch, sshd, kore upload, update package, boot, where ivibridge sits |
 | [gd32.md](gd32.md) | GD32E230 soft-power controller |
 | [laser_head.md](laser_head.md) | Laser-head GD32E103: SWD, clocks, pins, CAN protocol, PWM, Klipper pin table |
+| [fdm_head.md](fdm_head.md) | FDM-head GD32E103: pins, CAN protocol, heater gate, fans, probe, safety, laser comparison |
+| [cnc_head.md](cnc_head.md) | CNC-head STM32F103, ESC32-based spindle controller: CAN protocol, clocks, stored settings, LEDs, IVI changes |
 | [backups.md](backups.md) | What has been backed up, the restore routes, and the A33 rescue kit |
 
 ## Driving the printer

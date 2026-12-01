@@ -2,7 +2,7 @@
 
 The laser toolhead board uses a GigaDevice **GD32E103TBU6**: Cortex-M4, 128 KB flash, 32 KB SRAM, built-in CAN, QFN36 **[O][D]**. The CAN transceiver is a **SIT3051**. This is a different chip from the mainboard's [GD32E230](gd32.md) soft-power controller.
 
-A 2026-11-29 read-only SWD image is in [firmware/laser_head_dump/](../firmware/laser_head_dump/README.md). The notes below are from that image **[V]** unless marked otherwise. Annotated listing: [research/laser_head/](research/laser_head/README.md). The motion-controller side of the same protocol is [stm32.md](stm32.md#laser).
+A 2026-11-29 read-only SWD image is in [firmware/laser_head_dump/](../firmware/laser_head_dump/README.md). The notes below are from that image **[V]** unless marked otherwise. Annotated listing: [research/laser_head/](research/laser_head/README.md). The motion-controller side of the same protocol is [stm32.md](stm32.md#laser). The [FDM head](fdm_head.md) runs a close variant of this program; the [CNC head](cnc_head.md) is a different MCU and firmware.
 
 ## SWD header
 
@@ -36,8 +36,8 @@ QFN36 pin numbers are from the GD32E103Tx datasheet **[D]**. Board-level nets ar
 | PA0 | 7 | Analog input, ADC0 IN0 | Temperature sense. Eight 12-bit samples are summed and interpolated through a 64-point NTC table (300 °C at low ADC down to −15 °C). Reported in the periodic `A1` float. Likely a module / heatsink thermistor; the 300 °C range looks like a shared hotend curve **[I]** |
 | PA2 | 9 | AF push-pull, 50 MHz. TIM2_CH3 (0-based channel 2) | Laser power PWM, PWM mode 1 |
 | PA6 | 13 | GPIO push-pull, 50 MHz | Status LED. The main loop toggles it every 200 ms |
-| PA11 | 23 | AF push-pull, 50 MHz, default CAN map, started high | CAN TX |
-| PA12 | 24 | AF push-pull, 50 MHz, default CAN map | CAN RX |
+| PA11 | 23 | Input pull-up, default CAN map | CAN RX |
+| PA12 | 24 | AF push-pull, 50 MHz, default CAN map | CAN TX |
 | PB6 | 33 | GPIO push-pull, 2 MHz | Heatsink fan, on/off only (`B4`) |
 | PA13 / PA14 | 25 / 28 | Left at reset (SWD) | SWDIO / SWCLK |
 | Other pins | — | Left at reset (analog input on this family) | Unused in this firmware |
@@ -111,7 +111,7 @@ This firmware speaks IVI's CAN protocol, not Klipper's. Replacing it with Klippe
 | Function | This board / protocol |
 |---|---|
 | MCU | GD32E103TBU6, 128 KB flash, 32 KB SRAM, 120 MHz from IRC8M + PLL |
-| CAN | 500 kbit/s, PA12 RX, PA11 TX, no remap. Head TX id **0x321**. Receives the controller on id `0x12` (filter is accept-all) |
+| CAN | 500 kbit/s, PA11 RX, PA12 TX, no remap. Head TX id **0x321**. Receives the controller on id `0x12` (filter is accept-all) |
 | Laser output | PA2, TIM2_CH3, PWM ~24.39 kHz. Protocol: `B1 <duty 0–255>` is linear duty. `B0` can change frequency (u16 Hz + u16 duty) but the controller never sends it. Default 25000 in software, ARR off-by-one |
 | Enable / arming | None on the head. `B2` and `B8` are ignored. Safety gating has to be on the host or in replacement firmware |
 | Fan | PB6 GPIO, active high in this image (`B4` 0/1). Not PWM |
@@ -131,4 +131,4 @@ This firmware speaks IVI's CAN protocol, not Klipper's. Replacing it with Klippe
 
 ## Related
 
-[stm32.md](stm32.md) · [architecture.md](architecture.md) · [tools.md](tools.md) · [firmware/laser_head_dump/](../firmware/laser_head_dump/README.md) · [research/laser_head/](research/laser_head/README.md)
+[stm32.md](stm32.md) · [fdm_head.md](fdm_head.md) · [cnc_head.md](cnc_head.md) · [architecture.md](architecture.md) · [tools.md](tools.md) · [firmware/laser_head_dump/](../firmware/laser_head_dump/README.md) · [research/laser_head/](research/laser_head/README.md)

@@ -188,7 +188,7 @@ The probe is a clip-on sensor that attaches to the nozzle, reported over CAN in 
 
 ## CAN toolhead
 
-CAN2, PB5 RX / PB6 TX, 500 kbit/s, standard TX id **0x12** only. RX filter is accept-all. The laser head transmits on standard id **0x321** **[V]**; see [laser_head.md](laser_head.md). Other heads are unconfirmed **[U]**. The connector, owner-measured **[O]**: pin 1 `HEADVCC24V`, 2 `CAN+`, 3 `CAN−`, 4 GND.
+CAN2, PB5 RX / PB6 TX, 500 kbit/s, standard TX id **0x12** only. RX filter is accept-all. The laser and FDM heads transmit on standard id **0x321**, and the CNC head on **0x12**, the controller's own id **[V]**; see [laser_head.md](laser_head.md), [fdm_head.md](fdm_head.md) and [cnc_head.md](cnc_head.md). The connector, owner-measured **[O]**: pin 1 `HEADVCC24V`, 2 `CAN+`, 3 `CAN−`, 4 GND.
 
 Controller → head, byte 0 **[V]**:
 
@@ -197,12 +197,12 @@ Controller → head, byte 0 **[V]**:
 | `A0` | — | Type and version query |
 | `A3` | — | Info query (`M2080`) |
 | `A7` | — | CNC BLDC speed query |
-| `B1` | byte | Laser power from the 101-entry table, or CNC spindle power (`M3` / `M5`). See [Laser](#laser) |
-| `B2` | 0/1 | Tool enable |
-| `B6` | u16 LE | Hotend target °C **[I]** |
+| `B1` | byte | Laser power from the 101-entry table (see [Laser](#laser)), or CNC spindle duty 0–100 %, ramped in 10 % steps every 300 ms after `B8 01` (`M3` / `M5`) |
+| `B2` | 0/1 | Tool enable. On an FDM head this is the heater gate: the hotend soft-PWM toggles it ([below](#fdm-hotend-heating)) |
+| `B6` | u16 LE | Hotend target °C, clamped to maxtemp − 15. The FDM head uses it only for its over-temperature cut |
 | `B3` | 0/1 | Fan P0, FDM class only |
 | `B4` | 0/1 | Fan P1, any class |
-| `B8` | 1/2 | Tool power enable / disable |
+| `B8` | 1/2 | Tool power enable / disable. CNC: spindle start / stop |
 
 Head → controller **[V]**:
 
@@ -211,10 +211,14 @@ Head → controller **[V]**:
 | `A0` | b1 type code, b2/b3 firmware major/minor, b4 hardware version |
 | `A1` | b1 bits 0 and 1 = fan state, bit 4 = probe, bit 6 = probe present; b2 tool on/off; b4–b7 float hotend °C |
 | `A2` | float32 hotend °C |
-| `A6` / `C0` | probe state |
+| `A6` / `C0` | probe state. The FDM head pushes `C0` on a PA3 falling edge |
 | `A7` | u16 big-endian CNC speed |
 
-How the 2026-11-29 laser-head image handles these frames: [laser_head.md](laser_head.md). On that image, `B2` and `B8` are no-ops, `B1` is a linear PWM duty out of 255, and periodic `A1` carries the last `B1` byte in b2 plus a PA0 temperature float. There is no PID on the wire and no head-firmware update command. Reported temperatures and fan bits do not time out if the head stops sending **[V]**. A stuck high reading cannot be distinguished from a real one on the controller side **[I]**.
+How each head image handles these frames: [laser_head.md](laser_head.md), [fdm_head.md](fdm_head.md#command-table), [cnc_head.md](cnc_head.md#command-table). On the laser image, `B2` and `B8` are no-ops, `B1` is a linear PWM duty out of 255, and periodic `A1` carries the last `B1` byte in b2 plus a PA0 temperature float. The FDM image switches its heater gate on `B2`, its fans on `B3`/`B4`, and sends `A1` every 20 ms with the hotend temperature. The CNC image (an ESC32 BLDC controller) answers `A0` and `A7` and runs the spindle on `B8`/`B1`; it never sends `A1`. There is no head-firmware update command. Reported temperatures and fan bits do not time out if the head stops sending **[V]**. A stuck high reading cannot be distinguished from a real one on the controller side **[I]**. No head image has a CAN-silence timeout: a head keeps its last heater, fan, laser or spindle state if the controller stops sending **[V]**.
+
+### FDM hotend heating
+
+The hotend PID runs here, not on the head **[V]**. The temperature ISR (`0x0802EAF4`) keeps a 7-bit soft-PWM counter (`0x20000272`, wraps at 127). For a head of class above 2 it sends `B2 01` at the start of each cycle when the PID output is non-zero, and `B2 00` when the counter reaches the output. `B2` is cached (`0x200012EE`) and only sent on change. The FDM head copies `B2` to its heater gate (PA10). The period is about 128 temperature-ISR ticks; the rate in Hz is **[I]**. The head adds its own cut-off at the `B6` target + 10 °C ([fdm_head.md](fdm_head.md#safety-behaviour)).
 
 ### Head type codes (`A0` byte 1)
 
@@ -318,4 +322,4 @@ The dispatcher table for vendor M-codes (M2001, M2005–M2007, M2010, M2049, M20
 
 ## Related
 
-[architecture.md](architecture.md) · [a33.md](a33.md) · [backups.md](backups.md) · [laser_head.md](laser_head.md) · [laser_cnc_gcode.md](laser_cnc_gcode.md) · [tools.md](tools.md) · [research/stm32/bootloader/REPORT.md](research/stm32/bootloader/REPORT.md)
+[architecture.md](architecture.md) · [a33.md](a33.md) · [backups.md](backups.md) · [laser_head.md](laser_head.md) · [fdm_head.md](fdm_head.md) · [cnc_head.md](cnc_head.md) · [laser_cnc_gcode.md](laser_cnc_gcode.md) · [tools.md](tools.md) · [research/stm32/bootloader/REPORT.md](research/stm32/bootloader/REPORT.md)
