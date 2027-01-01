@@ -17,6 +17,16 @@ Limits of this backup:
 
 A redacted console log from the backup session and from earlier read-only UART sessions is [research/a33_uart_boot_20261107.log](research/a33_uart_boot_20261107.log).
 
+## A33 eMMC — clean read-only image (2026-11-10)
+
+A second full user-area image, `IVI_eMMC_fel_20261110_210224.img`, is stored off-repo in `IVI_eMMC_fel_20261110_210224.zip`. The A33 was booted over FEL with rescue kit v4a ([tools/a33_rescue/](../tools/a33_rescue/README.md)), and the eMMC was exported read-only over USB. The filesystem was unmounted when this image was taken, so it is the preferred eMMC backup. This image differs from the 2026-11-07 live backup and contains only the user area, not the separate hardware boot areas.
+
+- Size: 3959422976 bytes
+- MD5: `08c4bf7f5f0354d5b8c8cc71002dc0b6` (matches the checksum saved with the image)
+- SHA-256: `8a569759da48fb9b148a9ead9d776d62a11486cefeb9d70abba6cfb84b31d694`
+
+It contains device-specific data and credentials and is not published.
+
 ## Restore routes (none authorized)
 
 | Situation | Route |

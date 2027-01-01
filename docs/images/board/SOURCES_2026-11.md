@@ -102,3 +102,9 @@ Full 16-file set: `/workspace/ivi-board-recovered/nov6-reupload/originals/` (all
 
 Confidence: chip ID **[P]** + family datasheet **[D]**; lower-SWD ↔ rear pads **[O]**; chip↔header nets **[U]**.
 
+## Additional photographs
+
+| File | Notes |
+|---|---|
+| `usb_uart_connector_closeup.jpg` | Close-up of the USB connector and three-pin UART header; EXIF/GPS stripped. |
+| `rear_pads_with_ruler_2026-11-08.jpg` | Rear of the main board beside a ruler, 2026-11-08; EXIF/GPS stripped. |

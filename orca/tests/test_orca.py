@@ -48,6 +48,20 @@ class HeaderTests(unittest.TestCase):
         self.assertEqual(H.build(out), out)  # idempotent
         self.assertIn(";file_valid_lines: 5", out)
 
+class AdditionalProcessTests(unittest.TestCase):
+    def test_additional_processes(self):
+        subprocess.run([sys.executable, os.path.join(D, "build_profiles.py")], check=True, capture_output=True)
+        with zipfile.ZipFile(os.path.join(D, "IVI3D.orca_printer")) as z:
+            st = json.loads(z.read("bundle_structure.json"))
+            for n, layer in (("Fast Print", "0.2"), ("Normal Quality", "0.15"), ("High Quality", "0.1")):
+                with open(os.path.join(D, "process", n + ".json")) as f: p = json.load(f)
+                self.assertEqual((p["name"], p["type"], p["layer_height"]), (n, "process", layer))
+                self.assertEqual(p["compatible_printers"], ["IVI3D 0.3 nozzle"])
+                self.assertFalse({"user_id", "sync_info", "setting_id", "base_id", "updated_time"} & p.keys())
+                member = f"process/{n}.json"
+                self.assertIn(member, st["process_config"])
+                self.assertEqual(json.loads(z.read(member)), p)
+
 class ProfileTests(unittest.TestCase):
     def test_profiles(self):
         subprocess.run([sys.executable, os.path.join(D, "build_profiles.py")], check=True, capture_output=True)

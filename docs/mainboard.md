@@ -422,8 +422,19 @@ Nine owner IC macros were claimed after the A33 push; a **16-file reupload** fol
 - Stackup / internal layers unknown **[U]** — photos cannot prove continuity.
 - Chassis / frame ground vs board `GND` relationship **unverified** — check continuity before bridging adapter GND to the frame.
 - Pogo-pin pitch for the rear `DEBUGUART_*` / SWD clusters: earlier photo+ruler estimates (~1.9 mm / 2.8 mm unequal) are **perspective-suspect**. Use calipers on the real pads; do not trust photo scale for a final jig.
+- Printable pogo-pin jigs: [hardware/pogo_jigs/](../hardware/pogo_jigs/README.md).
 
 ---
+
+## 7a. Additional board photos
+
+**Close-up of the USB connector and the three-pin UART header**
+
+![Close-up of the USB connector and the three-pin UART header](images/board/usb_uart_connector_closeup.jpg)
+
+**Rear of the main board beside a ruler, showing the rear test pads and connectors**
+
+![Rear of the main board beside a ruler, showing the rear test pads and connectors](images/board/rear_pads_with_ruler_2026-11-08.jpg)
 
 ## 8. Hotend temperature anomaly (owner report, 2026-11)
 

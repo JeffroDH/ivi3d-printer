@@ -115,6 +115,7 @@ A longer index, including older decompile notes, is [docs/README.md](docs/README
 | [tools/rcc_repack/](tools/rcc_repack/README.md) | Relocate the app's QML resource tree so patches can be any size. |
 | [tools/a33_rescue/](tools/a33_rescue/README.md) | FEL and microSD rescue kit. See Recovery below. |
 | [tools/ivi_touch_nav/](tools/ivi_touch_nav/README.md) | v0.2.0 touchscreen navigator (injects taps over SSH). Tested against a simulated framebuffer; the hardware session is the runbook above. |
+| [hardware/pogo_jigs/](hardware/pogo_jigs/README.md) | Printable pogo-pin jigs for the STM32 SWD, GD32 SWD and UART debug test pads. |
 | [calibration/motion_test/](calibration/motion_test/) | A small generated motion-test G-code. |
 | [docs/research/](docs/research/README.md) | Annotated disassembly, the A33 firmware-audit bundles, and a redacted A33 boot log. |
 | [Beta Test Program/](<Beta Test Program/>) | IVI's beta-program documents (blank templates and info sheets). |
@@ -138,7 +139,7 @@ None of the write routes is authorized until a later, explicit decision. Routes 
 - **STM32.** The 2026-11-10 read-only SWD image is [firmware/stm32_dump/](firmware/stm32_dump/README.md) (RDP level 0, `mem_ap` only: no reset, no halt, no program). Gentlest recovery first: a same-version A33 update package (rewrites application sectors only), then USB-C entry with `M997` (`tools/stm32/bootloader_probe.py` checks the greeting and can send `A4` to start the app; it never sends a write frame). `A4` writes no flash. SWD programming is last. [docs/stm32.md](docs/stm32.md#recovery).
 - **`.supx` packer.** `python3 docs/supx_pack.py raw.bin out.supx` builds an update file for the application at `0x08010000`. The bootloader and the settings sectors are not in the file. Offline CRC helpers: [tools/stm32/supx_stream.py](tools/stm32/supx_stream.py).
 - **A33.** [tools/a33_rescue/](tools/a33_rescue/README.md) is a FEL and microSD kit. The safest path is FEL plus a RAM boot, which writes nothing to the eMMC. Risk labels run from read-only to a full user-area write. FEL entry, SPL DRAM init, U-Boot and the Linux RAM boot with a read-only microSD export have run on the board; eMMC access from the rescue Linux is not verified yet (two DT variants target it), and the rest of the hardware list in [RESCUE.md](tools/a33_rescue/RESCUE.md) is open. The built binaries are in `tools/a33_rescue/out/` (the 64 MiB card image is not in the repo; rebuild it from [BUILD.md](tools/a33_rescue/BUILD.md)). No eMMC image is in this repo.
-- A live eMMC image exists off-repo on the owner's drive and is not published here (it contains credential material).
+- Off-repo eMMC images exist on the owner's drive: a clean read-only image taken over FEL on 2026-11-10 and the 2026-11-07 live image ([docs/backups.md](docs/backups.md)). They are not published here because they contain credential material.
 
 ## Safety
 

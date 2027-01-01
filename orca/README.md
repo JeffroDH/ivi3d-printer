@@ -2,14 +2,15 @@
 
 | File | What |
 |---|---|
-| `IVI3D.orca_printer` | Bundle: printer + 7 filaments (PLA, ABS, ASA, PETG, PCTG, TPU 95A, SR-30 experimental) + 3 processes: 0.15 Standard, 0.20 Fast, 0.10 High Quality (one import) |
-| `machine/IVI3D 0.3 nozzle.json`, `filament/*.json`, `process/IVI3D 0.15mm Standard.json`, `process/IVI3D 0.20mm Fast.json`, `process/IVI3D 0.10mm High Quality.json` | Same presets as separate user-preset JSON |
+| `IVI3D.orca_printer` | Bundle: printer + 7 filaments (PLA, ABS, ASA, PETG, PCTG, TPU 95A, SR-30 experimental) + 6 processes: 0.15 Standard, 0.20 Fast, 0.10 High Quality, plus Fast Print, Normal Quality and High Quality (one import) |
+| `machine/IVI3D 0.3 nozzle.json`, `filament/*.json`, `process/IVI3D 0.15mm Standard.json`, `process/IVI3D 0.20mm Fast.json`, `process/IVI3D 0.10mm High Quality.json`, `process/Fast Print.json`, `process/Normal Quality.json`, `process/High Quality.json` | Same presets as separate user-preset JSON |
 | `ivi_fdm_header.py` | Optional post-processing hook that adds the IVI 3licer `;Header Start … header_type: 3dp` block |
+| [OrcaSlicer pull request #17978](https://github.com/OrcaSlicer/OrcaSlicer/pull/17978) | Upstream change that makes final slicing results available as placeholders in File header G-code, including print time, filament use, line counts and extruded bounds. These can populate the IVI 3licer-style header directly; the post-processing hook above remains available. |
 | `build_profiles.py` | Regenerates everything (edit values here) · `tests/` validates JSON, geometry, bundle, header |
 
 ## Import
 1. OrcaSlicer → **File → Import → Import Configs…** → pick `IVI3D.orca_printer` (or the three `.json` files).
-2. Select printer **IVI3D 0.3 nozzle**, filament **IVI3D PLA**, process **IVI3D 0.15mm Standard** (or **0.20mm Fast** / **0.10mm High Quality**).
+2. Select printer **IVI3D 0.3 nozzle**, filament **IVI3D PLA**, process **IVI3D 0.15mm Standard** (or **0.20mm Fast** / **0.10mm High Quality** / **Fast Print** / **Normal Quality** / **High Quality**).
 3. **On-printer bridge (normal path):** set the printer's connection host to `<printer-ip>:5001`. On a home LAN no API key is needed; from Tailscale or any non-LAN address, use the key stored on the printer ([a33_bridge/README.md](../a33_bridge/README.md#orca-slicer), [docs/orca_bridge.md](../docs/orca_bridge.md)). Skip the key step below.
    **Computer-side bridge (optional):** quit Orca and run the IVI Bridge installer, or `bridge/install/macos/Fix IVI Bridge Key.command` (Linux `bridge/install/linux/fix-key.sh`, Windows `bridge\install\windows\Fix IVI Bridge Key.bat`) if the bridge is already
    installed ([../bridge/README.md](../bridge/README.md)). It writes the bridge's API key over the
@@ -67,6 +68,8 @@ the edge. Measure the real plate and update the constants in `make_bed.py` if pr
 | Infill | 15 % | 20 % | `infill_sparse_density` |
 | Speeds outer / inner / infill / top-bottom / travel | 50 / 60 / 80 / 40 / 100 | 30 / 45 / 50 / 30 / 60 | `speed_wall_0`, `speed_wall_x`, `speed_infill`, `speed_topbottom`, `speed_travel` |
 | Line widths | 0.3 / 0.28 | 0.3 / 0.28 | hq sets 0.28 everywhere; fast inherits def (same as Standard) |
+
+**Additional IVI 3licer-named presets** — `Fast Print` (0.20 mm), `Normal Quality` (0.15 mm) and `High Quality` (0.10 mm) are full user presets for **IVI3D 0.3 nozzle**, aligned with IVI 3licer's three quality profiles and available alongside the presets above. They use a 0.20 mm first layer. Unlike the three `IVI3D` process presets, they contain nonzero acceleration and jerk values. The IVI3D firmware has stalled on OrcaSlicer's M204/M205 commands; set those values to 0 or remove the resulting M204/M205 lines if the printer stalls. Their JSON files in `process/` are the source data, and `build_profiles.py` includes them unchanged in the bundle.
 
 **Assumed** (not in IVI's files; applies to all three processes): internal solid infill speed = infill speed; gap/support/bridge speeds as Standard; max layer 0.24 / min 0.05; deretraction speed = retraction speed; retraction min travel
 1.5 mm; max jerk Z 10 / E 5 (M503 M205 has Z10 E5); machine limits not emitted to G-code (firmware keeps its own); `disable_m73` = 0 (M73 progress lines on; the 11-03 stall tests cleared M73, and the bridge uses M73 R for time left); Orca's `G90`/`G21` preamble cannot be turned off (GCodeWriter::preamble); G21 is harmless (bridge filtering is off by default);

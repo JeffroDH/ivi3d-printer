@@ -149,6 +149,8 @@ fast["internal_solid_infill_speed"] = "60"  # cap solid infill (was tied to spar
 # high_quality(0.3): layer 0.1, top 1.2 / bottom 0.6 mm, wall 0.8 mm, 20 %, wall_0 30, wall_x 45, infill 50, topbottom 30, travel 60
 hq = variant("IVI3D 0.10mm High Quality", 0.1, 1.2, 12, 6, 3, 20, 30, 45, 50, 30, 60)
 PROCESSES = [process, fast, hq]
+# Additional full user presets based on IVI 3licer's quality profiles, stored as separate JSON files.
+EXTRA_PROCESSES = ["Fast Print", "Normal Quality", "High Quality"]
 
 # Extra filaments. Baseline = Anycubic's own OrcaSlicer vendor profiles (OrcaSlicer resources/profiles/Anycubic/filament,
 # "Anycubic <X> @Anycubic Kobra S1 0.4 nozzle" / "TPU 95A @Kobra S1 Max 0.4"). Max volumetric speed scaled for the
@@ -204,15 +206,19 @@ def write(sub, obj):
 
 if __name__ == "__main__":
     mpath = write("machine", machine); fpaths = [write("filament", f) for f in FILAMENTS]
-    ppaths = [write("process", p) for p in PROCESSES]; paths = [mpath] + fpaths + ppaths
+    extras = []
+    for n in EXTRA_PROCESSES:
+        with open(os.path.join(D, "process", n + ".json")) as f: extras.append(json.load(f))
+    all_processes = PROCESSES + extras
+    ppaths = [write("process", p) for p in all_processes]; paths = [mpath] + fpaths + ppaths
     bundle = os.path.join(D, "IVI3D.orca_printer")
     structure = {"bundle_id": "ivi3d_" + VERSION, "bundle_type": "printer config bundle", "version": VERSION,
                  "printer_preset_name": PRINTER,
                  "printer_config": [f"printer/{PRINTER}.json"], "filament_config": [f"filament/{f['name']}.json" for f in FILAMENTS],
-                 "process_config": [f"process/{p['name']}.json" for p in PROCESSES]}
+                 "process_config": [f"process/{p['name']}.json" for p in all_processes]}
     with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("bundle_structure.json", json.dumps(structure, indent=4))
         z.write(mpath, f"printer/{PRINTER}.json")
         for f, path in zip(FILAMENTS, fpaths): z.write(path, f"filament/{f['name']}.json")
-        for p, path in zip(PROCESSES, ppaths): z.write(path, f"process/{p['name']}.json")
+        for p, path in zip(all_processes, ppaths): z.write(path, f"process/{p['name']}.json")
     print("\n".join(paths + [bundle]))
