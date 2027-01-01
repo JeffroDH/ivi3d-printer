@@ -29,7 +29,7 @@ It contains device-specific data and credentials and is not published.
 
 ## Sanitized A33 eMMC recovery image
 
-A sanitized user-area recovery image (`IVI3D_A33_eMMC_recovery_sanitized.img.zst`) is prepared from the clean 2026-11-10 read-only FEL backup for community recovery. It is **not** stored in this Git tree; download link placeholder: `<release-download-url>` (GitHub Releases, pending publication).
+A sanitized user-area recovery image (`IVI3D_A33_eMMC_recovery_sanitized.img.zst`) is prepared from the clean 2026-11-10 read-only FEL backup for community recovery. It is **not** stored in this Git tree; [download IVI3D_A33_eMMC_recovery_sanitized.img.zst](https://github.com/JeffroDH/ivi3d-printer/releases/download/a33-recovery-v1/IVI3D_A33_eMMC_recovery_sanitized.img.zst) from the [a33-recovery-v1 pre-release](https://github.com/JeffroDH/ivi3d-printer/releases/tag/a33-recovery-v1). Checksums are also available as [SHA256SUMS](https://github.com/JeffroDH/ivi3d-printer/releases/download/a33-recovery-v1/SHA256SUMS).
 
 > **Untested on hardware:** restoring this image onto an A33 eMMC has **not** been tested on a physical printer. Keep a private, untouched backup of your own eMMC before writing anything.
 
@@ -49,7 +49,7 @@ A sanitized user-area recovery image (`IVI3D_A33_eMMC_recovery_sanitized.img.zst
 | `/etc/shadow` (`root`) | Default password set to **`ivi3d`** (MD5-crypt `$1$` hash) | Change after restore. |
 | `/userapp/app/config.ini` (and `.nnS218`, `.nnS219`) | `ID=DeviceUniqueCode0000000` | `hostname=sinlinx` is kept because `IVI-Main-Controller` (`GlobalFuntions::getHostName`) checks it to identify the A33 board. |
 | `/etc/init.d/S30platform` | `eth0` MAC set to `02:00:00:00:00:01` | Locally-administered dummy. Broadcom/Ampak NVRAM files under `/sinlinx/wlan/` and `/lib/modules/3.4.39/` retain their shared vendor default MACs (`00:90:4c:07:71:12` and `00:90:4c:c5:12:38`). |
-| `/userapp/printer_http_api/conf/printer_http_api.conf` | `bind 127.0.0.1 8080` | Matches `.bak`; rewritten to `wlan0` on boot by `timeStartKore.sh`. |
+| `/userapp/printer_http_api/conf/printer_http_api.conf` and `.bak` | `bind 0.0.0.0 8080` | Both files store `0.0.0.0`. See HTTP API bind address below. |
 | `/userapp/printer_http_api/cert/key.pem`, `server.pem` | Fresh 2048-bit RSA self-signed pair (`C=SE, O=kore autogen: printer_http_api, CN=localhost`) | **Public keypair** — regenerate per device if enabling TLS (stock config uses `tls no`). `/opt/qt-5.9.6/examples/websockets/sslechoserver/localhost.key` is an untouched stock Qt 5.9.6 example file. |
 | History and caches | Removed `/.ash_history`, `/.cache/*`, `/tmp/*`, `/kore.pid` | Rebuilt automatically on boot. |
 
@@ -59,12 +59,23 @@ In `/userapp/app/config.ini`, `[Device] ID` is a 23-character string consisting 
 
 Static analysis of `IVI-Main-Controller`, `printer_http_api.so`, and `/userapp/script/autorun.sh` shows that `ID` is not read, validated, or transmitted by the touchscreen UI, printing path, or HTTP API; only `Guide`, `NeedCalibration`, `version`, and `hostname` are read from `/userapp/app/config.ini`.
 
+### HTTP API bind address
+
+The original 2026-11-10 image stores the printer's LAN address on port 8080 in `/userapp/printer_http_api/conf/printer_http_api.conf`, while `printer_http_api.conf.bak` stores `bind 127.0.0.1 8080`. The sanitized image stores `bind 0.0.0.0 8080` in both files.
+
+The stock startup scripts are unchanged:
+
+- `/userapp/script/autorun.sh`, run from `/etc/profile` during a non-SSH startup, copies `printer_http_api.conf.bak` over `printer_http_api.conf`.
+- `/userapp/printer_http_api/timeStartKore.sh` waits for `kore` to be absent and for `wlan0` to have an IPv4 address, then rewrites the bind address to that `wlan0` address and starts `kore`.
+
+Consequently, the HTTP API still listens on the printer's Wi-Fi address, port 8080, without TLS under the stock configuration. Setting the stored value to `0.0.0.0` does not by itself make the running service listen on all interfaces.
+
 ### Checksums
 
 | File | Size (bytes) | SHA-256 |
 |---|---|---|
-| `IVI3D_A33_eMMC_recovery_sanitized.img` (decompressed) | `3959422976` | `8a3f2d66119476d003397473bdca8ae629e883b370fc1c62c6fe793054eedf10` |
-| `IVI3D_A33_eMMC_recovery_sanitized.img.zst` | `102933665` | `28c16b544958ff8e849b4967b87019f1656405a0cc04c8e47c9efd53a6107e89` |
+| `IVI3D_A33_eMMC_recovery_sanitized.img` (decompressed) | `3959422976` | `a406f387690a15f2593bd75afedd745313c9482d37f9f204b1551f9349f7d42f` |
+| `IVI3D_A33_eMMC_recovery_sanitized.img.zst` | `106142992` | `4c84fe3b58d70eafe62f0c68d01d6a9e4bfe4fc191754fe6e72f4dee27b4dcb7` |
 
 Decompress before writing: `zstd -d IVI3D_A33_eMMC_recovery_sanitized.img.zst`.
 
