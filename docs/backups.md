@@ -27,6 +27,60 @@ A second full user-area image, `IVI_eMMC_fel_20261110_210224.img`, is stored off
 
 It contains device-specific data and credentials and is not published.
 
+## Sanitized A33 eMMC recovery image
+
+A sanitized user-area recovery image (`IVI3D_A33_eMMC_recovery_sanitized.img.zst`) is prepared from the clean 2026-11-10 read-only FEL backup for community recovery. It is **not** stored in this Git tree; download link placeholder: `<release-download-url>` (GitHub Releases, pending publication).
+
+> **Untested on hardware:** restoring this image onto an A33 eMMC has **not** been tested on a physical printer. Keep a private, untouched backup of your own eMMC before writing anything.
+
+### Scope and preserved regions
+
+- Covers the full eMMC user area (`3959422976` bytes). It does **not** include the two separate 2 MiB eMMC hardware boot areas (`mmcblk0boot0` / `mmcblk0boot1`).
+- Kept byte-identical to the clean stock backup: MBR / partition table, boot0, U-Boot, extended boot records, `p2` (boot logos), `p5` (U-Boot environment), and `p6` (Linux 3.4.39 kernel + ramdisk; checked for credentials with zero hits).
+- Rebuilt cleanly on zero-filled storage so no deleted files, journal entries, or free-space remnants remain:
+  - `p7` (ext4 rootfs, UUID `57f8f4bc-abf4-655f-bf67-946fc0f9f25b`, 106496 x 4096-byte blocks, Linux 3.4-compatible features `has_journal ext_attr resize_inode filetype extent sparse_super large_file uninit_bg`).
+  - `p1` (FAT32 `/userdata/WifiFile`, UUID `0000-0007`, 4096-byte clusters) reformatted empty with `/tmp_files` recreated for `kore`.
+
+### Sanitization changes and dummy values
+
+| Item | Change / dummy value | Notes |
+|---|---|---|
+| `/etc/wpa_supplicant.conf` | Emptied to `ctrl_interface=/var/run/wpa_supplicant` and `update_config=1` | Saved Wi-Fi networks removed. |
+| `/etc/shadow` (`root`) | Default password set to **`ivi3d`** (MD5-crypt `$1$` hash) | Change after restore. |
+| `/userapp/app/config.ini` (and `.nnS218`, `.nnS219`) | `ID=DeviceUniqueCode0000000` | `hostname=sinlinx` is kept because `IVI-Main-Controller` (`GlobalFuntions::getHostName`) checks it to identify the A33 board. |
+| `/etc/init.d/S30platform` | `eth0` MAC set to `02:00:00:00:00:01` | Locally-administered dummy. Broadcom/Ampak NVRAM files under `/sinlinx/wlan/` and `/lib/modules/3.4.39/` retain their shared vendor default MACs (`00:90:4c:07:71:12` and `00:90:4c:c5:12:38`). |
+| `/userapp/printer_http_api/conf/printer_http_api.conf` | `bind 127.0.0.1 8080` | Matches `.bak`; rewritten to `wlan0` on boot by `timeStartKore.sh`. |
+| `/userapp/printer_http_api/cert/key.pem`, `server.pem` | Fresh 2048-bit RSA self-signed pair (`C=SE, O=kore autogen: printer_http_api, CN=localhost`) | **Public keypair** — regenerate per device if enabling TLS (stock config uses `tls no`). `/opt/qt-5.9.6/examples/websockets/sslechoserver/localhost.key` is an untouched stock Qt 5.9.6 example file. |
+| History and caches | Removed `/.ash_history`, `/.cache/*`, `/tmp/*`, `/kore.pid` | Rebuilt automatically on boot. |
+
+### Device-ID format
+
+In `/userapp/app/config.ini`, `[Device] ID` is a 23-character string consisting of the literal 16-character prefix `DeviceUniqueCode` followed by 7 decimal digits (`DeviceUniqueCodeDDDDDDD`). `Checksum=false` in the same section is a boolean flag, not a hash of `ID`.
+
+Static analysis of `IVI-Main-Controller`, `printer_http_api.so`, and `/userapp/script/autorun.sh` shows that `ID` is not read, validated, or transmitted by the touchscreen UI, printing path, or HTTP API; only `Guide`, `NeedCalibration`, `version`, and `hostname` are read from `/userapp/app/config.ini`.
+
+### Checksums
+
+| File | Size (bytes) | SHA-256 |
+|---|---|---|
+| `IVI3D_A33_eMMC_recovery_sanitized.img` (decompressed) | `3959422976` | `8a3f2d66119476d003397473bdca8ae629e883b370fc1c62c6fe793054eedf10` |
+| `IVI3D_A33_eMMC_recovery_sanitized.img.zst` | `102933665` | `28c16b544958ff8e849b4967b87019f1656405a0cc04c8e47c9efd53a6107e89` |
+
+Decompress before writing: `zstd -d IVI3D_A33_eMMC_recovery_sanitized.img.zst`.
+
+### Post-restore setup
+
+After restoring and booting via the serial console (`ttyS2`, 115200 8N1) or SSH:
+
+1. **Change the root password:** run `passwd` (default is `ivi3d`).
+2. **Configure Wi-Fi:** connect from the touchscreen Wi-Fi menu, or add a `network={ ... }` block to `/etc/wpa_supplicant.conf` and run `wpa_cli -i wlan0 reconfigure`.
+3. **Set your device ID (optional):** edit `ID=` in `/userapp/app/config.ini` (and `.nnS218` / `.nnS219` if desired) using your unit's `DeviceUniqueCode` + 7-digit value; leave `hostname=sinlinx` unchanged.
+4. **Regenerate the `kore` TLS keypair (recommended if enabling TLS):**
+   ```sh
+   openssl req -x509 -newkey rsa:2048 -nodes      -keyout /userapp/printer_http_api/cert/key.pem      -out /userapp/printer_http_api/cert/server.pem      -days 3650 -subj "/C=SE/O=kore autogen: printer_http_api/CN=localhost"
+   chmod 600 /userapp/printer_http_api/cert/key.pem
+   ```
+
 ## Restore routes (none authorized)
 
 | Situation | Route |
